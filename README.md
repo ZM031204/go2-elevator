@@ -1,47 +1,47 @@
 # go2-elevator
 
-宇树 GO2 电梯任务最小可运行代码汇总（截至 2026-12-24，V5.1）。
+宇树 GO2（NX `amov@172.101.2.225`）电梯任务：最小可运行代码 + 历史版本归档。最新 **V5.2（2026-12-24）**。
 
-## 内容
+## 目录
 
-- `go2_console/`：最新 **V5.1** 控制台（宿主机入口 `go2.sh`、`host.py`、容器内 `stack.py` / `ros_ops.py` / `policy.py` / `door.py`、`mission.json`、使用说明与测试）。
-- `versions/`：历史版本快照（V4.1-pre-1/2/3、V5.0），用于追溯对比。
-- `navigation_changes/`：为了让路径跟踪不横移、第二点 3 cm 停准所做的导航修改（`m20_navigation_dog_fidelity_v04` 改动文件 + `v5.1_navigation.patch`）。
-- `zm_patch/`：机械臂按键技能最小代码（`go2_arm/`、`skills/arm_press_elevator_call`、`skills/arm_press_elevator_floor`、`config/`、`sdk/` 源码、`docs/` 等；不含视觉权重、模型和 STL 网格，这些需沿用机器人上的原目录）。
+| 路径 | 说明 |
+|---|---|
+| `go2_console/` | 最新 V5.2 控制台：宿主机入口 `go2.sh`、`host.py`；容器内 `stack.py` / `ros_ops.py` / `policy.py` / `door.py`；`mission.json`、测试、使用说明 |
+| `versions/` | 4 个历史现场快照（见下表）；无模型/环境/日志 |
+| `navigation_changes/` | 导航包 `m20_navigation_dog_fidelity_v04` 的改动文件（yaml + 3 个 C++ 源文件）与补丁 |
+| `zm_patch/` | 机械臂按键技能最小源码（`go2_arm/`、`skills/`、`config/`、`sdk/` 源码等；不含权重、模型、STL 网格） |
 
-> 环境/部署路径以机器人现场为准：`~/go2.sh` 指向 `/home/amov/ros2_foxy_ws/config/go2_console/go2.sh`；容器 `ros2_foxy` 将 `/home/amov/ros2_foxy_ws` 映射为 `/ros2_ws`；机械臂技能位于 `~/ZM`。
+部署路径：`~/go2.sh` → `/home/amov/ros2_foxy_ws/config/go2_console/go2.sh`；容器 `ros2_foxy` 将 `/home/amov/ros2_foxy_ws` 映射为 `/ros2_ws`；机械臂技能在 `~/ZM`。
 
-## V5.1 完整流程
+## 版本与测试问题 / 修改
 
-1. 启动：`~/go2.sh start` → 检查 `status` → 在 RViz 核对初始定位/点云与地图重合。
-2. 任务预览：`~/go2.sh elevator`。
-3. 执行：`~/go2.sh elevator --execute`：
-   1. 第一点 `elevator_approach (-3.64, -11.84)`：到点后复核停稳（位置 ≤0.18 m、航向 ≤0.25 rad、连续 1 s 静止）。
-   2. 第二点 `elevator_align (-3.636072, -10.550129)`：沿朝向 86.25° 前移 0.06 m；规划器 `xy_tolerance=0.03`；距目标 ≤0.10 m 起计时，10 s 仍未到点则取消当前 Action，停车后转人工接管。
-   3. 屏幕提示第二点误差；确认安全后输入 `1`（`0` 退出）。
-   4. 机械臂 DOWN 外呼：`Go2Stance` 先 `StopMove(1003)` 最多 3 次×3 s；若仍超时/返回 -1，按“底盘已停稳”前提直接 `StandUp(1004)` 锁腿（8 s 超时），再执行按压、回零锁止、`BalanceStand(1002)` 解锁；只有返回成功且锁/解锁正常才继续。
-   5. 以按 `1` 时的实际位姿为基准向左 0.50 m（第三点，地图避障、非严格直线），到位并停稳。
-   6. 持续检测电梯门；连续 `OPEN` ≥3 s 后沿当前朝向前进 0.50 m、原地右转 90°。
-   7. 人工确认机器狗在轿厢内且正对数字楼层面板，输入 `1` 才按 3 楼（`0` 结束）。
-4. 任意时刻 `~/go2.sh cancel` 请求取消；`~/go2.sh stop` 停后台服务；`~/go2.sh logs` 看日志；测试前后 `record-start` / `record-stop`。
-5. 若人工已外呼但自动流程退出：确认机械臂撤回、底盘停稳后执行 `~/go2.sh elevator-continue --execute`（V5.1 已修复原先被 argparse 误拒的问题），从当前位姿续跑左移→门检测→进梯→3 楼。
+| 版本/归档 | 日期 | 当时问题 | 对应修改 |
+|---|---|---|---|
+| `versions/V4.1-pre-1_before-door` | 2026-12-22 15:06 | 三终端启动繁琐、门状态需人工看 | 合并为 `~/go2.sh` 单入口 + 两点导航 + 停稳验收；尚无门检测 |
+| `versions/V4.1-pre-2_before-front` | 2026-12-22 16:03 | 需要自动判断电梯门 | 加入 `door.py` 初版（前方区域 OPEN/CLOSED/UNKNOWN） |
+| `versions/V4.1-pre-3_before-call` | 2026-12-22 17:56 | 门检测深度阈值/遮挡未校准 | 正面门区判定、保存 `door_scans`、遮挡返回 UNKNOWN；仍无外呼/横移 |
+| `versions/V5.0` | 2026-12-23 | 加入横移进梯与 3 楼按键后：`watch_door` 导入崩溃；直行横移（vy 最大 0.6 m/s）；第二点 10 cm 容差残差 2.6~4.1 cm；`elevator-continue --execute` 被拒；机械臂 `StopMove` 响应超时 | 见 V5.1、V5.2 |
+| **V5.1**（git tag） | 2026-12-24 | 启动崩溃、横移、第二点对齐、恢复入口 | ① `continue_from_button` 默认参数改 `None`，运行期取 `watch_door`；② 第二点目标沿 86.25° 前移 6 cm 至 `(-3.636072,-10.550129)`，容差 3 cm（`xy_tolerance` / `goal2_xy_tolerance=0.03`），距目标 0.10 m 起计时 10 s 未达转人工；③ 路径跟踪阶段过滤 `\|vy\|>0.15` 的 DWA 轨迹（终点 0.6 m 内保留横移）；④ 允许 `elevator-continue --execute`；⑤ 曾加 `StopMove` 重试 + `StandUp` 兜底（V5.2 撤销） |
+| **V5.2**（当前） | 2026-12-24 | 按 1 后机械臂多次 `StopMove` 5 s 超时，即便狗静止 | 根因：DDS 发现竞态，helper 只等 `/api/sport/request` 有订阅者就发送，`/api/sport/response` 本地订阅尚未匹配，回包被丢。修改 `stance_lock.py`：`wait_discovery` 同时要求请求订阅者≥1、响应发布者≥1 并稳定 0.25 s；`send_api` 每 0.5 s 重发同一请求直到收到匹配响应；撤销 `StandUp` 兜底，`StopMove` 失败立即中止，超时 5.0 s |
 
-## V5.1 主要修复
+> V1（最初三终端流程）、V4.1/V4.1.1 未留下独立完整目录；Codex 现场只保留上述 4 个部署前快照。V5.0 快照含 12-24 11:17 的 `watch_door` 热修。
 
-- 启动崩溃 `NameError: watch_door`：`continue_from_button` 默认参数改为 `None`，函数体内取 `manual_confirm/watch_door`。
-- 直行时横着走：路径跟踪阶段 DWA 候选轨迹过滤 `|vy| > max_lateral_speed_track (0.15 m/s)`；距终点 0.6 m 内微调分支保留横向能力（第三点左移 0.5 m）。
-- 第二点对齐：目标点前移 6 cm、容差 3 cm、10 s 近点超时转人工。
-- `elevator-continue --execute` 参数校验修复。
-- 机械臂 `StopMove(1003)` 重试 + `StandUp(1004)` 兜底，避免偶发无响应直接中断。
+## 完整流程（V5.2）
 
-## 已知未在真机复测项（重要）
+1. `~/go2.sh start` → RViz 核对点云/地图 → `~/go2.sh check`。
+2. `~/go2.sh elevator --execute`：
+   1. 第一点 `(-3.64, -11.84)` 到点停稳复核；
+   2. 第二点 `(-3.636072, -10.550129)`：3 cm 容差；进入 0.10 m 后 10 s 未达则取消目标、停车转人工；
+   3. 人工核对后输入 `1`（`0` 退出）；
+   4. 机械臂 DOWN 外呼：`StopMove(1003)` → `StandUp(1004)` 锁腿 → 按压 → 回零锁止 → `BalanceStand(1002)` 解锁；`StopMove` 未确认则中止，不移动、不锁腿；
+   5. 以按 1 位姿为基准左移 0.50 m（第三点）；
+   6. 连续 `OPEN` ≥3 s → 前进 0.50 m → 右转 90°；
+   7. 人工确认在轿厢内面对面板，输入 `1` 按 3 楼。
+3. 恢复：已成功外呼后执行 `~/go2.sh elevator-continue --execute`（从当前位姿续跑左移→门检测→进梯→3 楼）。
+4. 其他：`~/go2.sh cancel` / `stop` / `logs`；录制 `record-start` / `record-stop`（全程不要加 `sudo`）。
 
-本次改动完成了代码/配置部署、C++ 重新编译（`m20_navigation_dog_fidelity_v04` 48 s）、容器内导入与离线 Action 集成测试（`test_ros_sequence.py` 18 个场景全部 PASS），但**未让机器人实际跑动、未实际发送 StandUp/机械臂动作**。现场首次测试仍需人工监护并核对：
+## 验证边界
 
-- 3 cm 容差与 10 s 超时在实机定位噪声下的实际停车误差；
-- 禁用大幅横移后，走廊弯道处的通过性；
-- `StopMove` 重试/兜底后 `StandUp` 是否能让底盘稳定锁腿。
-
-## 版本记录
-
-见 `go2_console/CHANGELOG.md`。
+- V5.1 已重新编译导航包，`test_ros_sequence.py` 18 个场景通过；V5.2 已通过 `py_compile`、容器内导入与 `stance_lock` 假 transport 单测。
+- V5.2 在机器人静止未站立状态（`mode=0`、`body_height≈0.076 m`）下连续 3 次独立进程调用 `StopMove(1003)` 均在 0.305 s 内收到 `code=-1`，不再出现 5 s 超时；`code=0` 需站立/运动状态下现场复测。
+- 未让机器狗实际移动、未实际下发 `StandUp`/机械臂动作；真机首次测试仍需人工监护。

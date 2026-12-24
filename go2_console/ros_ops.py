@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """ROS checks and owned Action-goal sequencing; no direct motion publisher.
 
-Go2 elevator console V5.1 (2026-12-24).
-V5.1 fixes: watch_door default-arg import order; goal2 3 cm tolerance with
-forward 6 cm target and 10 s near-goal fallback; optional lateral tracking cap;
-elevator-continue recovery entry; version annotations.
+Go2 elevator console V5.2 (2026-12-24).
+V5.1: watch_door default-arg import order; goal2 3 cm tolerance with forward
+6 cm target and 10 s near-goal fallback; lateral tracking cap; continue entry.
+V5.2: paired with ZM stance lock V5.2 (DDS discovery wait + request resend;
+removed StandUp fallback). Console logic unchanged from V5.1.
 """
-__version__ = "5.1"
+__version__ = "5.2"
 import argparse
 import fcntl
 import json

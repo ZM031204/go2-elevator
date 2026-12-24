@@ -1,2 +1,2 @@
-V4.1-pre-3 (2026-12-22 17:56)
-门检测/逼近段改进；尚无机械臂外呼/横移进梯。
+阶段：V4.1-pre-3（2026-12-22 17:56 备份 go2_console_before_call_MVsqAM）
+状态：门检测改为正前方区域并保存 door_scans，返回 OPEN/CLOSED/UNKNOWN；尚无机械臂外呼与横移进梯。

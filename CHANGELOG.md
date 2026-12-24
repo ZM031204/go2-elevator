@@ -21,3 +21,9 @@
 - 导航参数 `dog_navigation_v04_m20pro.yaml`：`xy_tolerance: 0.03`、`max_lateral_speed_track: 0.15`、`dwa_fine_tune_distance: 0.6`。
 - 规划器 `dwa_planner.cpp` / `local_planner_node.cpp` / `planner_config.hpp`：新增 `max_lateral_speed_track`，路径跟踪阶段过滤 `|vy| > 0.15` 的采样轨迹。
 - 机械臂外层 `ZM/go2_arm/go2/stance_lock.py`：`StopMove(1003)` 重试 3×3 s；失败时记录警告并继续 `StandUp(1004)`（8 s 超时）锁腿；结果增加 `stop_move_fallback` 字段。
+| V5.2 | 2026-12-24 | 机械臂 `stance_lock.py` 修复 DDS 发现竞态：等待请求订阅者与响应发布者齐备并稳定 0.25 s，每 0.5 s 重发直到收到响应；撤销 V5.1 的 `StandUp` 兜底；`StopMove` 超时 5.0 s。 |
+
+## V5.2 修改摘要
+
+- `ZM/go2_arm/go2/stance_lock.py`：`wait_discovery` 同时检查 `count_subscribers(/api/sport/request) >= 1` 与 `count_publishers(/api/sport/response) >= 1`，匹配后额外 spin 0.25 s；`send_api` 每 0.5 s 重发同一 `req_id` 请求直至收到响应或超时；`lock_stand` 恢复单次 `StopMove(1003)`（5 s）+ `StandUp(1004)`，删除 `StopMove` 重试与 `StandUp` 兜底。
+- 控制台版本号更新为 5.2；`mission.json`、`ros_ops.py` 的 3 cm 容差/前移 6 cm/10 s 逻辑与 V5.1 相同。
