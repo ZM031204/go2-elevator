@@ -1,0 +1,224 @@
+"""Real ROS Action integration on a localhost-only test domain. No robot API."""
+import contextlib
+import io
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+# Set before importing rclpy; do not source the robot DDS interface XML here.
+os.environ["ROS_DOMAIN_ID"] = "219"
+os.environ["ROS_LOCALHOST_ONLY"] = "1"
+os.environ["CYCLONEDDS_URI"] = ('<CycloneDDS><Domain><General><NetworkInterfaceAddress>lo'
+                                 '</NetworkInterfaceAddress><AllowMulticast>true</AllowMulticast>'
+                                 '</General></Domain></CycloneDDS>')
+
+import rclpy
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+from nav2_msgs.action import NavigateToPose
+from rclpy.action import ActionServer, CancelResponse, GoalResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from sensor_msgs.msg import PointCloud2, PointField
+
+from ros_ops import Observer, run_sequence, watch_door
+from test_door import scene
+
+HERE = Path(__file__).parent
+
+
+def server(scenario, report):
+    rclpy.init()
+    node = Node("fake_navigation_server")
+    group = ReentrantCallbackGroup()
+    goals = []
+    state = [None]
+    odom_pub = node.create_publisher(Odometry, "/go2_console_test/odom", 10)
+    cmd_pub = node.create_publisher(Twist, "/go2_console_test/cmd", 10)
+    lidar_pub = node.create_publisher(PointCloud2, '/livox/lidar', 10)
+    scan = PointCloud2()
+    scan.header.frame_id = 'livox_frame'
+    scan.fields = [PointField(name=k, offset=i * 4, datatype=7, count=1) for i, k in enumerate('xyz')]
+    scan.height = 1
+    scan.point_step = 12
+    closed = scene('closed').tobytes()
+    opened = scene('open').tobytes()
+
+    def tick():
+        message = Odometry()
+        message.header.frame_id = "map"
+        message.header.stamp = node.get_clock().now().to_msg()
+        if state[0] is not None:
+            message.pose.pose = state[0]
+        else:
+            message.pose.pose.orientation.w = 1.0
+        odom_pub.publish(message)
+        if scenario != 'stale' or scan.header.stamp.sec == 0:
+            scan.header.stamp = message.header.stamp
+        scan.data = opened if len(goals) == 3 else closed
+        scan.row_step = len(scan.data)
+        scan.width = scan.row_step // scan.point_step
+        lidar_pub.publish(scan)
+
+    def accept(goal):
+        goals.append([goal.pose.pose.position.x, goal.pose.pose.position.y, time.monotonic()])
+        Path(report).write_text(json.dumps(goals))
+        return GoalResponse.REJECT if scenario == "reject" else GoalResponse.ACCEPT
+
+    def execute(handle):
+        if scenario != 'false_success':
+            state[0] = handle.request.pose.pose
+        if len(goals) == 2 and scenario == 'offset':
+            state[0].position.y -= .192
+        if len(goals) == 3 and scenario == 'third_far':
+            state[0].position.x += .06
+        if scenario == 'timeout' or (len(goals) == 2 and scenario in ('takeover', 'manual_exit', 'cancel_unconfirmed')):
+            state[0].position.x += .06
+            until = time.monotonic() + 10
+            while time.monotonic() < until:
+                if handle.is_cancel_requested:
+                    cmd_pub.publish(Twist())
+                    handle.canceled()
+                    return NavigateToPose.Result()
+                if scenario == 'cancel_unconfirmed' and time.monotonic() > until - 9:
+                    handle.abort()
+                    return NavigateToPose.Result()
+                time.sleep(.03)
+        if (scenario == 'abort' or (scenario == 'second_abort' and len(goals) == 2)
+                or (scenario == 'third_abort' and len(goals) == 3)):
+            handle.abort()
+            return NavigateToPose.Result()
+        time.sleep(.2)
+        # Match this NX planner: one terminal zero command, no idle heartbeat.
+        if not (scenario == 'missing_stop' and len(goals) == 2):
+            cmd_pub.publish(Twist())
+        handle.succeed()
+        return NavigateToPose.Result()
+
+    action = ActionServer(node, NavigateToPose, "/go2_console_test/navigate", execute,
+                          goal_callback=accept, cancel_callback=lambda _: (CancelResponse.REJECT
+                              if scenario == 'cancel_unconfirmed' else CancelResponse.ACCEPT),
+                          callback_group=group)
+    node.create_timer(.05, tick, callback_group=group)
+    executor = MultiThreadedExecutor(num_threads=3)
+    executor.add_node(node)
+    executor.spin()
+
+
+class TestObserver(Observer):
+    def fresh(self, key, seconds=1.5):
+        if key in ("lidar", "imu", "obstacles"):
+            return True  # These unrelated streams are not needed to test Action sequencing.
+        return super().fresh(key, seconds)
+
+
+def test(scenario):
+    config = json.loads((HERE / "mission.json").read_text())
+    config.update(action="/go2_console_test/navigate", odom="/go2_console_test/odom",
+                  command_topic="/go2_console_test/cmd", settle_seconds=.3, minimum_samples=5,
+                  goal_timeout=1.5, verification_timeout=.7)
+    config['third'].update(goal_timeout=2., verification_timeout=.7, door_watch_interval=.12)
+    config['door']['timeout_seconds'] = .4
+    if scenario == 'takeover':
+        config['goal_timeout'] = 15.
+    else:
+        config['near_goal_timeout'] = .35
+    with tempfile.TemporaryDirectory(prefix='go2_action_test_') as directory:
+        report = str(Path(directory) / 'goals.json')
+        log = open(str(Path(directory) / 'server.log'), 'w')
+        child = subprocess.Popen([sys.executable, str(__file__), '--server', scenario, report], stdout=log, stderr=log)
+        node = None
+        try:
+            rclpy.init()
+            node = TestObserver(config)
+            if not node.action.wait_for_server(timeout_sec=8):
+                raise RuntimeError('Fixture Action did not start')
+            until = time.monotonic() + .7
+            while time.monotonic() < until:
+                node.spin()
+            if scenario == 'interrupt_between_goals':
+                node.create_timer(.4, lambda: setattr(node, 'stop_requested', True))
+            events = []
+
+            def confirm(n, goal, reason, third=False):
+                assert not n.active_goals() and n.zero_command(False)
+                events.append('adjust' if third else ('manual' if '接管' in reason else 'auto'))
+                if scenario == 'takeover':
+                    assert 10.0 <= time.monotonic() - json.loads(Path(report).read_text())[1][2] < 11.5
+                return not third and scenario not in ('exit', 'manual_exit')
+
+            def press(n, anchor):
+                events.append('press')
+                assert not n.active_goals() and n.zero_command(False)
+                if scenario == 'arm_failure':
+                    raise RuntimeError('模拟机械臂失败')
+                if scenario == 'cancel_arm':
+                    n.stop_requested = True
+
+            def monitor(n, c, anchor):
+                events.append('watch')
+                n.create_timer(.75, lambda: setattr(n, 'stop_requested', True))
+                return watch_door(n, c, anchor)
+
+            transcript = io.StringIO()
+            result = None
+            with contextlib.redirect_stdout(transcript):
+                try:
+                    result = run_sequence(node, config, preflight=False, confirm=confirm, press=press, watch=monitor)
+                except (RuntimeError, TimeoutError) as exc:
+                    print(exc)
+            output = transcript.getvalue()
+            goals = json.loads(Path(report).read_text())
+            expected = {
+                'success': (3, ['auto', 'press', 'watch']), 'takeover': (3, ['manual', 'press', 'watch']),
+                'exit': (2, ['auto']), 'manual_exit': (2, ['manual']), 'third_far': (3, ['auto', 'press', 'adjust']),
+                'second_abort': (2, []), 'missing_stop': (2, []), 'arm_failure': (2, ['auto', 'press']), 'cancel_arm': (2, ['auto', 'press']),
+                'stale': (3, ['auto', 'press', 'watch']), 'offset': (3, ['manual', 'press', 'watch']),
+                'cancel_unconfirmed': (2, []), 'third_abort': (3, ['auto', 'press']),
+            }.get(scenario, (1, []))
+            assert (len(goals), events) == expected, (scenario, goals, events, output)
+            if 'watch' in events:
+                assert result == 0 and output.count('[计时1]') >= (1 if scenario == 'stale' else 2), output
+                assert '[第三点到位]' in output and '[门监测] 已停止' in output, output
+                assert ('点云时间戳未更新' if scenario == 'stale' else '(OPEN)') in output, output
+            else:
+                assert '[电梯门]' not in output, output
+            if len(goals) == 3:
+                dx = goals[2][0] - goals[1][0]
+                dy = goals[2][1] - goals[1][1] + (.192 if scenario == 'offset' else 0.)
+                if scenario == 'takeover':
+                    dx -= .06
+                assert abs(math.hypot(dx, dy) - .5) < 1.e-5 and dx < -.49, goals
+            if scenario in ('exit', 'manual_exit', 'third_far'):
+                assert result == 0, output
+            if scenario == 'takeover':
+                print(output, flush=True)
+            print('PASS', scenario, len(goals), events, flush=True)
+        finally:
+            if node:
+                node.destroy_node()
+            if rclpy.ok():
+                rclpy.shutdown()
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+            log.close()
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] == ['--server']:
+        server(sys.argv[2], sys.argv[3])
+    else:
+        for scenario in ('success', 'takeover', 'exit', 'manual_exit', 'third_far', 'arm_failure', 'cancel_arm',
+                         'offset', 'cancel_unconfirmed', 'stale', 'third_abort', 'second_abort', 'reject', 'abort',
+                         'false_success', 'timeout', 'interrupt_between_goals', 'missing_stop'):
+            test(scenario)

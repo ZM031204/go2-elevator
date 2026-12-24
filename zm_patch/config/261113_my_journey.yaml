@@ -1,0 +1,9 @@
+# 搜索等待、重试角度和四个初始姿态见 261105_my_elevator.yaml。
+settle_s: 0.3
+max_settle_s: 5.0
+arrival_timeout_s: 300.0
+max_observation_age_s: 0.8
+# null：动态复用261105配置中的elevator.target_offset_base_m。
+# 2026-12-16外呼实测偏左约1cm，仅对上下外呼键独立将Y减0.010m（右移1cm），不影响轿内数字键。
+call_target_offset_base_m: [0.043, 0.035, 0.023]
+display_min_confidence: 0.80

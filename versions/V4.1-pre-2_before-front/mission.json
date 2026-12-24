@@ -1,0 +1,32 @@
+{
+  "frame": "map",
+  "action": "/navigate_to_pose",
+  "odom": "/ODOM",
+  "command_topic": "/cmd_vel",
+  "xy_tolerance": 0.15,
+  "yaw_tolerance": 0.15,
+  "linear_speed_limit": 0.05,
+  "angular_speed_limit": 0.10,
+  "settle_seconds": 1.0,
+  "minimum_samples": 5,
+  "freshness_seconds": 0.8,
+  "goal_timeout": 180.0,
+  "verification_timeout": 15.0,
+  "door": {
+    "delay_seconds": 5.0,
+    "timeout_seconds": 3.0,
+    "frame": "livox_frame",
+    "yaw_deg": 0.0,
+    "distance_m": 0.45,
+    "center_left_m": 0.80,
+    "width_m": 1.10,
+    "recess_m": 0.08,
+    "depth_gain_m": 0.35
+  },
+  "goals": [
+    {"name": "elevator_approach", "x": -3.64, "y": -11.84, "z": 0.25,
+     "quaternion": [-0.09, 0.08, 0.68, 0.71]},
+    {"name": "elevator_align", "x": -3.64, "y": -10.66, "z": 0.25,
+     "quaternion": [-0.09, 0.08, 0.68, 0.71]}
+  ]
+}

@@ -1,0 +1,2 @@
+go2_console V5.1 (2026-12-24)
+Fixes: watch_door import order, goal2 3cm/6cm/10s, lateral tracking cap, continue execute, stance StopMove retry.

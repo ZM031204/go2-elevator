@@ -1,0 +1,175 @@
+astar_node_v04:
+  ros__parameters:
+    weight_a: 1.0
+    weight_b: 1.3
+    weight_heading: 0.8
+    cost_steer: 1.0
+    # 原二进制有效搜索链未读取此参数，保留用于配置兼容。
+    cost_steerchange: 0.2
+    # 历史名称实际对应1 m范围内的近障碍代价，并非换挡惩罚。
+    cost_gear: 2.0
+    cost_backward: 1.5
+    cost_reduce: 0.85
+    step_size: 0.4
+    sample_interval: 0.2
+    bodyLength: 0.45           #0.45
+    bodyWidth: 0.45            #0.45
+    max_steer: 0.9
+    num_steerind: 3
+    goalDis: 0.5
+    xy_tolerance: 0.5
+    astar_time: 1.0
+    astar_max_iterations: 60001
+    # 参数由原配置保留；bag中的/path_Astar是原始0.4 m动作原语，
+    # 有效发布链没有对它运行此前v0.4实现的移动平均平滑。
+    enable_smoothing: true
+    smooth_count: 7
+    smooth_degree: 3
+    num_samples: 7
+    angle_threshold: 60.0
+    local_goal_freq_hz: 10.0
+    max_trajectory_range_: 2.0
+    local_point_dis_: 0.0
+    local_point_dis_v_max_: 0.0
+    max_speed_x_: 1.0
+    local_goal_step_size: 0.4
+    sharp_turn_angle_: 45.0
+    local_goal_search_window_: 10
+    map_sub_topic: /GRID_MAP
+    odom_sub_topic: /ODOM
+    goal_sub_topic: /m20/navigation_goal
+    navigation_cancel_topic: /m20/navigation_cancel
+    global_path_topic: /path_Astar
+    local_goal_topic: /local_goal
+    planner_status_topic: /GLOBAL_PLANNER_STATUS
+
+pcl_pass_grid_v04:
+  ros__parameters:
+    input_topic: /lio_localization/cloud_body
+    output_topic: /MY_NAV_POINTS
+    out_minx: -4.0
+    out_maxx: 4.0
+    out_miny: -4.0
+    out_maxy: 4.0
+    out_minz: -0.30
+    out_maxz: 0.60
+    in_minx: -0.37
+    in_maxx:  0.37
+    in_miny: -0.175
+    in_maxy:  0.175
+    serach_radius: 0.1
+    minNeighbors: 4
+    enable_density_filter: false
+    leaf_size: 0.01
+    # 1=全量处理；N=每 N 个原始点保留 1 个。
+    point_sample_rate: 2
+    performance_log: true
+    performance_log_interval_ms: 3000
+
+m20_dog_local_planner_v04:
+  ros__parameters:
+    lookAheadDis: 1.5
+    # 两份bag的所有正常DWA模板均满足vx<=0.5；这是实机运行时的
+    # 有效上限，而不是离线config文件中未生效的1.5。
+    maxSpeedX: 0.7
+    maxSpeedY: 0.6
+    # V5.1: 正常路径跟踪最大横向速度(m/s)，抑制直行时横着走；终点微调仍可用满 maxSpeedY。
+    max_lateral_speed_track: 0.15
+    maxTheta: 1.0
+    max_v_threshold: 1.2
+    robotLength: 0.80
+    robotWidth: 0.4
+    obstacleHeightThre: 0.10
+    goal_in_ob_dis: 0.25
+    goal_in_ob_z: 0.5
+    pointPerPathThre: 1
+    grid_size_: 0.05
+    grid_occu_num_: 2
+    grid_z_min: -0.30
+    grid_z_max: 0.60
+    enable_cloud_stacking: false
+    cloud_stack_size: 1
+    # /NAV_POINTS has already passed pcl_pass_grid; localPlanner only applies
+    # the obstacle-height gate before building its 3D voxel map.
+    enable_cloud_filter: false
+    cloud_filter_z_min: 0.10
+    cloud_filter_z_max: 0.60
+    cloud_filter_outer_min_x: -4.0
+    cloud_filter_outer_max_x: 4.0
+    cloud_filter_outer_min_y: -4.0
+    cloud_filter_outer_max_y: 4.0
+    cloud_filter_body_min_x: -0.45
+    cloud_filter_body_max_x: 0.45
+    cloud_filter_body_min_y: -0.25
+    cloud_filter_body_max_y: 0.25
+    directLine_mode: false
+    judge_close: false
+    change_close: true
+    backward_mode: false
+    judge_turn: false
+    # V5.1: 第二点要求 3 cm 停准(原 10 cm)。
+    xy_tolerance: 0.03
+    yaw_tolerance: 0.1
+    block_number: 1
+    # V5.1: 0.6 m 内进入直接微调，保证横向 0.5 m 第三点始终可直移。
+    dwa_fine_tune_distance: 0.6
+    weight_goal: 1.0
+    weight_yaw: 0.5
+    weight_spdy: 0.2
+    # bag逐周期反推的有效障碍层系数；相当于原配置三项乘0.5。
+    weight_ob1: 0.6  
+    weight_ob2: 0.8
+    weight_ob3: 1.0
+    local_try: true
+    strict_external_local_goal: true
+    use_dog_global_local_goal: true
+    path_num: 4641
+    path_sample_num: 10
+    grid_voxel_size: 0.05
+    grid_voxel_offset_x: -1.475
+    grid_voxel_offset_y: -1.975
+    grid_voxel_num_x: 90
+    grid_voxel_num_y: 80
+    turn_yaw_kp: 1.5
+    speed_ratio: 1.0
+    speed_ratio_yaw: 1.0
+    dl_min_yaw: 0.7
+    dl_min_x: 0.25
+    # 终点微调bag反推：循环增益在|vy|达到0.30时停止。
+    dl_min_y: 0.30
+    pl_min_yaw: 0.25
+    pl_min_x: 0.25
+    pl_min_y: 0.25
+    close_deceleration: 1.0
+    count_num: 10
+    rotate_detect_dis: 0.0
+    planner_frequency: 10.0
+    monitor_loop_frequency: 10.0
+    # 原二进制每次进入pathScoreAndSelect都会重置旧ID/分数，五份实录也
+    # 一致支持“不跨周期保持”。保留实验分支，但默认关闭。
+    enable_path_hysteresis: false
+    strict_binary_path_hysteresis: false
+    base_frame: base_link
+    global_frame: map
+    enforce_cloud_frame: false
+    publish_debug: true
+    performance_log: false
+    performance_log_interval_ms: 3000
+    publish_occupancy_grid: true
+    occupancy_grid_topic: /m20_dog_v04/local_occupancy
+    lookahead_point_topic: /m20_dog_v04/lookahead_point
+    local_goal_timeout: 1.0
+    odom_topic: /ODOM
+    cloud_topic: /MY_NAV_POINTS
+    global_path_topic: /path_Astar
+    local_goal_topic: /local_goal
+    goal_topic: /goal_pose
+    navigation_goal_topic: /m20/navigation_goal
+    navigation_cancel_topic: /m20/navigation_cancel
+    navigation_action_name: /navigate_to_pose
+    global_planner_status_topic: /GLOBAL_PLANNER_STATUS
+    motion_info_topic: /ODOM
+    # 狗上直接发布厂商 drdds::msg::NavCmd；不经过 Twist 桥接。
+    command_output_mode: cmd_vel
+    command_topic: /cmd_vel
+    nav_cmd_topic: /NAV_CMD

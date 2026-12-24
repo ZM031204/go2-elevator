@@ -1,0 +1,2958 @@
+diff -ruN m20pkg/config/dog_navigation_v04_m20pro.yaml m20pkg_v51_dev/config/dog_navigation_v04_m20pro.yaml
+--- m20pkg/config/dog_navigation_v04_m20pro.yaml	2026-12-10 14:15:10.000000000 +0800
++++ m20pkg_v51_dev/config/dog_navigation_v04_m20pro.yaml	2026-12-24 14:16:25.343094900 +0800
+@@ -1,171 +1,175 @@
+-astar_node_v04:
+-  ros__parameters:
+-    weight_a: 1.0
+-    weight_b: 1.3
+-    weight_heading: 0.8
+-    cost_steer: 1.0
+-    # 原二进制有效搜索链未读取此参数，保留用于配置兼容。
+-    cost_steerchange: 0.2
+-    # 历史名称实际对应1 m范围内的近障碍代价，并非换挡惩罚。
+-    cost_gear: 2.0
+-    cost_backward: 1.5
+-    cost_reduce: 0.85
+-    step_size: 0.4
+-    sample_interval: 0.2
+-    bodyLength: 0.45           #0.45
+-    bodyWidth: 0.45            #0.45
+-    max_steer: 0.9
+-    num_steerind: 3
+-    goalDis: 0.5
+-    xy_tolerance: 0.5
+-    astar_time: 1.0
+-    astar_max_iterations: 60001
+-    # 参数由原配置保留；bag中的/path_Astar是原始0.4 m动作原语，
+-    # 有效发布链没有对它运行此前v0.4实现的移动平均平滑。
+-    enable_smoothing: true
+-    smooth_count: 7
+-    smooth_degree: 3
+-    num_samples: 7
+-    angle_threshold: 60.0
+-    local_goal_freq_hz: 10.0
+-    max_trajectory_range_: 2.0
+-    local_point_dis_: 0.0
+-    local_point_dis_v_max_: 0.0
+-    max_speed_x_: 1.0
+-    local_goal_step_size: 0.4
+-    sharp_turn_angle_: 45.0
+-    local_goal_search_window_: 10
+-    map_sub_topic: /GRID_MAP
+-    odom_sub_topic: /ODOM
+-    goal_sub_topic: /m20/navigation_goal
+-    navigation_cancel_topic: /m20/navigation_cancel
+-    global_path_topic: /path_Astar
+-    local_goal_topic: /local_goal
+-    planner_status_topic: /GLOBAL_PLANNER_STATUS
+-
+-pcl_pass_grid_v04:
+-  ros__parameters:
+-    input_topic: /lio_localization/cloud_body
+-    output_topic: /MY_NAV_POINTS
+-    out_minx: -4.0
+-    out_maxx: 4.0
+-    out_miny: -4.0
+-    out_maxy: 4.0
+-    out_minz: -0.30
+-    out_maxz: 0.60
+-    in_minx: -0.37
+-    in_maxx:  0.37
+-    in_miny: -0.175
+-    in_maxy:  0.175
+-    serach_radius: 0.1
+-    minNeighbors: 4
+-    enable_density_filter: false
+-    leaf_size: 0.01
+-    # 1=全量处理；N=每 N 个原始点保留 1 个。
+-    point_sample_rate: 2
+-    performance_log: true
+-    performance_log_interval_ms: 3000
+-
+-m20_dog_local_planner_v04:
+-  ros__parameters:
+-    lookAheadDis: 1.5
+-    # 两份bag的所有正常DWA模板均满足vx<=0.5；这是实机运行时的
+-    # 有效上限，而不是离线config文件中未生效的1.5。
+-    maxSpeedX: 0.7
+-    maxSpeedY: 0.6
+-    maxTheta: 1.0
+-    max_v_threshold: 1.2
+-    robotLength: 0.80
+-    robotWidth: 0.4
+-    obstacleHeightThre: 0.10
+-    goal_in_ob_dis: 0.25
+-    goal_in_ob_z: 0.5
+-    pointPerPathThre: 1
+-    grid_size_: 0.05
+-    grid_occu_num_: 2
+-    grid_z_min: -0.30
+-    grid_z_max: 0.60
+-    enable_cloud_stacking: false
+-    cloud_stack_size: 1
+-    # /NAV_POINTS has already passed pcl_pass_grid; localPlanner only applies
+-    # the obstacle-height gate before building its 3D voxel map.
+-    enable_cloud_filter: false
+-    cloud_filter_z_min: 0.10
+-    cloud_filter_z_max: 0.60
+-    cloud_filter_outer_min_x: -4.0
+-    cloud_filter_outer_max_x: 4.0
+-    cloud_filter_outer_min_y: -4.0
+-    cloud_filter_outer_max_y: 4.0
+-    cloud_filter_body_min_x: -0.45
+-    cloud_filter_body_max_x: 0.45
+-    cloud_filter_body_min_y: -0.25
+-    cloud_filter_body_max_y: 0.25
+-    directLine_mode: false
+-    judge_close: false
+-    change_close: true
+-    backward_mode: false
+-    judge_turn: false
+-    xy_tolerance: 0.1
+-    yaw_tolerance: 0.1
+-    block_number: 1
+-    dwa_fine_tune_distance: 0.5
+-    weight_goal: 1.0
+-    weight_yaw: 0.5
+-    weight_spdy: 0.2
+-    # bag逐周期反推的有效障碍层系数；相当于原配置三项乘0.5。
+-    weight_ob1: 0.6  
+-    weight_ob2: 0.8
+-    weight_ob3: 1.0
+-    local_try: true
+-    strict_external_local_goal: true
+-    use_dog_global_local_goal: true
+-    path_num: 4641
+-    path_sample_num: 10
+-    grid_voxel_size: 0.05
+-    grid_voxel_offset_x: -1.475
+-    grid_voxel_offset_y: -1.975
+-    grid_voxel_num_x: 90
+-    grid_voxel_num_y: 80
+-    turn_yaw_kp: 1.5
+-    speed_ratio: 1.0
+-    speed_ratio_yaw: 1.0
+-    dl_min_yaw: 0.7
+-    dl_min_x: 0.25
+-    # 终点微调bag反推：循环增益在|vy|达到0.30时停止。
+-    dl_min_y: 0.30
+-    pl_min_yaw: 0.25
+-    pl_min_x: 0.25
+-    pl_min_y: 0.25
+-    close_deceleration: 1.0
+-    count_num: 10
+-    rotate_detect_dis: 0.0
+-    planner_frequency: 10.0
+-    monitor_loop_frequency: 10.0
+-    # 原二进制每次进入pathScoreAndSelect都会重置旧ID/分数，五份实录也
+-    # 一致支持“不跨周期保持”。保留实验分支，但默认关闭。
+-    enable_path_hysteresis: false
+-    strict_binary_path_hysteresis: false
+-    base_frame: base_link
+-    global_frame: map
+-    enforce_cloud_frame: false
+-    publish_debug: true
+-    performance_log: false
+-    performance_log_interval_ms: 3000
+-    publish_occupancy_grid: true
+-    occupancy_grid_topic: /m20_dog_v04/local_occupancy
+-    lookahead_point_topic: /m20_dog_v04/lookahead_point
+-    local_goal_timeout: 1.0
+-    odom_topic: /ODOM
+-    cloud_topic: /MY_NAV_POINTS
+-    global_path_topic: /path_Astar
+-    local_goal_topic: /local_goal
+-    goal_topic: /goal_pose
+-    navigation_goal_topic: /m20/navigation_goal
+-    navigation_cancel_topic: /m20/navigation_cancel
+-    navigation_action_name: /navigate_to_pose
+-    global_planner_status_topic: /GLOBAL_PLANNER_STATUS
+-    motion_info_topic: /ODOM
+-    # 狗上直接发布厂商 drdds::msg::NavCmd；不经过 Twist 桥接。
+-    command_output_mode: cmd_vel
+-    command_topic: /cmd_vel
+-    nav_cmd_topic: /NAV_CMD
++astar_node_v04:
++  ros__parameters:
++    weight_a: 1.0
++    weight_b: 1.3
++    weight_heading: 0.8
++    cost_steer: 1.0
++    # 原二进制有效搜索链未读取此参数，保留用于配置兼容。
++    cost_steerchange: 0.2
++    # 历史名称实际对应1 m范围内的近障碍代价，并非换挡惩罚。
++    cost_gear: 2.0
++    cost_backward: 1.5
++    cost_reduce: 0.85
++    step_size: 0.4
++    sample_interval: 0.2
++    bodyLength: 0.45           #0.45
++    bodyWidth: 0.45            #0.45
++    max_steer: 0.9
++    num_steerind: 3
++    goalDis: 0.5
++    xy_tolerance: 0.5
++    astar_time: 1.0
++    astar_max_iterations: 60001
++    # 参数由原配置保留；bag中的/path_Astar是原始0.4 m动作原语，
++    # 有效发布链没有对它运行此前v0.4实现的移动平均平滑。
++    enable_smoothing: true
++    smooth_count: 7
++    smooth_degree: 3
++    num_samples: 7
++    angle_threshold: 60.0
++    local_goal_freq_hz: 10.0
++    max_trajectory_range_: 2.0
++    local_point_dis_: 0.0
++    local_point_dis_v_max_: 0.0
++    max_speed_x_: 1.0
++    local_goal_step_size: 0.4
++    sharp_turn_angle_: 45.0
++    local_goal_search_window_: 10
++    map_sub_topic: /GRID_MAP
++    odom_sub_topic: /ODOM
++    goal_sub_topic: /m20/navigation_goal
++    navigation_cancel_topic: /m20/navigation_cancel
++    global_path_topic: /path_Astar
++    local_goal_topic: /local_goal
++    planner_status_topic: /GLOBAL_PLANNER_STATUS
++
++pcl_pass_grid_v04:
++  ros__parameters:
++    input_topic: /lio_localization/cloud_body
++    output_topic: /MY_NAV_POINTS
++    out_minx: -4.0
++    out_maxx: 4.0
++    out_miny: -4.0
++    out_maxy: 4.0
++    out_minz: -0.30
++    out_maxz: 0.60
++    in_minx: -0.37
++    in_maxx:  0.37
++    in_miny: -0.175
++    in_maxy:  0.175
++    serach_radius: 0.1
++    minNeighbors: 4
++    enable_density_filter: false
++    leaf_size: 0.01
++    # 1=全量处理；N=每 N 个原始点保留 1 个。
++    point_sample_rate: 2
++    performance_log: true
++    performance_log_interval_ms: 3000
++
++m20_dog_local_planner_v04:
++  ros__parameters:
++    lookAheadDis: 1.5
++    # 两份bag的所有正常DWA模板均满足vx<=0.5；这是实机运行时的
++    # 有效上限，而不是离线config文件中未生效的1.5。
++    maxSpeedX: 0.7
++    maxSpeedY: 0.6
++    # V5.1: 正常路径跟踪最大横向速度(m/s)，抑制直行时横着走；终点微调仍可用满 maxSpeedY。
++    max_lateral_speed_track: 0.15
++    maxTheta: 1.0
++    max_v_threshold: 1.2
++    robotLength: 0.80
++    robotWidth: 0.4
++    obstacleHeightThre: 0.10
++    goal_in_ob_dis: 0.25
++    goal_in_ob_z: 0.5
++    pointPerPathThre: 1
++    grid_size_: 0.05
++    grid_occu_num_: 2
++    grid_z_min: -0.30
++    grid_z_max: 0.60
++    enable_cloud_stacking: false
++    cloud_stack_size: 1
++    # /NAV_POINTS has already passed pcl_pass_grid; localPlanner only applies
++    # the obstacle-height gate before building its 3D voxel map.
++    enable_cloud_filter: false
++    cloud_filter_z_min: 0.10
++    cloud_filter_z_max: 0.60
++    cloud_filter_outer_min_x: -4.0
++    cloud_filter_outer_max_x: 4.0
++    cloud_filter_outer_min_y: -4.0
++    cloud_filter_outer_max_y: 4.0
++    cloud_filter_body_min_x: -0.45
++    cloud_filter_body_max_x: 0.45
++    cloud_filter_body_min_y: -0.25
++    cloud_filter_body_max_y: 0.25
++    directLine_mode: false
++    judge_close: false
++    change_close: true
++    backward_mode: false
++    judge_turn: false
++    # V5.1: 第二点要求 3 cm 停准(原 10 cm)。
++    xy_tolerance: 0.03
++    yaw_tolerance: 0.1
++    block_number: 1
++    # V5.1: 0.6 m 内进入直接微调，保证横向 0.5 m 第三点始终可直移。
++    dwa_fine_tune_distance: 0.6
++    weight_goal: 1.0
++    weight_yaw: 0.5
++    weight_spdy: 0.2
++    # bag逐周期反推的有效障碍层系数；相当于原配置三项乘0.5。
++    weight_ob1: 0.6  
++    weight_ob2: 0.8
++    weight_ob3: 1.0
++    local_try: true
++    strict_external_local_goal: true
++    use_dog_global_local_goal: true
++    path_num: 4641
++    path_sample_num: 10
++    grid_voxel_size: 0.05
++    grid_voxel_offset_x: -1.475
++    grid_voxel_offset_y: -1.975
++    grid_voxel_num_x: 90
++    grid_voxel_num_y: 80
++    turn_yaw_kp: 1.5
++    speed_ratio: 1.0
++    speed_ratio_yaw: 1.0
++    dl_min_yaw: 0.7
++    dl_min_x: 0.25
++    # 终点微调bag反推：循环增益在|vy|达到0.30时停止。
++    dl_min_y: 0.30
++    pl_min_yaw: 0.25
++    pl_min_x: 0.25
++    pl_min_y: 0.25
++    close_deceleration: 1.0
++    count_num: 10
++    rotate_detect_dis: 0.0
++    planner_frequency: 10.0
++    monitor_loop_frequency: 10.0
++    # 原二进制每次进入pathScoreAndSelect都会重置旧ID/分数，五份实录也
++    # 一致支持“不跨周期保持”。保留实验分支，但默认关闭。
++    enable_path_hysteresis: false
++    strict_binary_path_hysteresis: false
++    base_frame: base_link
++    global_frame: map
++    enforce_cloud_frame: false
++    publish_debug: true
++    performance_log: false
++    performance_log_interval_ms: 3000
++    publish_occupancy_grid: true
++    occupancy_grid_topic: /m20_dog_v04/local_occupancy
++    lookahead_point_topic: /m20_dog_v04/lookahead_point
++    local_goal_timeout: 1.0
++    odom_topic: /ODOM
++    cloud_topic: /MY_NAV_POINTS
++    global_path_topic: /path_Astar
++    local_goal_topic: /local_goal
++    goal_topic: /goal_pose
++    navigation_goal_topic: /m20/navigation_goal
++    navigation_cancel_topic: /m20/navigation_cancel
++    navigation_action_name: /navigate_to_pose
++    global_planner_status_topic: /GLOBAL_PLANNER_STATUS
++    motion_info_topic: /ODOM
++    # 狗上直接发布厂商 drdds::msg::NavCmd；不经过 Twist 桥接。
++    command_output_mode: cmd_vel
++    command_topic: /cmd_vel
++    nav_cmd_topic: /NAV_CMD
+diff -ruN m20pkg/include/m20_local_planner_ros2_dog_v03/planner_config.hpp m20pkg_v51_dev/include/m20_local_planner_ros2_dog_v03/planner_config.hpp
+--- m20pkg/include/m20_local_planner_ros2_dog_v03/planner_config.hpp	2026-09-22 15:47:54.000000000 +0800
++++ m20pkg_v51_dev/include/m20_local_planner_ros2_dog_v03/planner_config.hpp	2026-12-24 14:16:25.339095400 +0800
+@@ -1,146 +1,150 @@
+-#pragma once
+-#include <string>
+-
+-namespace m20_local_planner_ros2
+-{
+-struct PlannerConfig
+-{
+-  // Names intentionally mirror the recovered YAML/binary parameters.
+-  double look_ahead_distance{1.5};
+-  double max_speed_x{1.5};
+-  double max_speed_y{0.6};
+-  double max_theta{1.0};
+-  double braking_deceleration{1.0};
+-  double stop_distance{0.7};
+-  double max_v_threshold{1.2};
+-
+-  double robot_length{0.84};
+-  double robot_width{0.5};
+-  double sensor_offset_x{0.0};
+-  double sensor_offset_y{0.0};
+-  double obstacle_height_threshold{0.10};
+-  double goal_in_obstacle_distance{0.25};
+-  double goal_in_obstacle_z{0.5};
+-  int point_per_path_threshold{1};
+-
+-  double grid_size{0.05};
+-  int grid_occupancy_count{2};
+-  double grid_z_min{-0.30};
+-  double grid_z_max{0.60};
+-  bool enable_cloud_stacking{false};
+-  int cloud_stack_size{1};
+-
+-  // 点云在进入规划栅格前的统一过滤参数。调试占据图与碰撞判断均使用过滤后的点。
+-  bool enable_cloud_filter{true};
+-  double cloud_filter_z_min{0.10};
+-  double cloud_filter_z_max{0.60};
+-  double cloud_filter_outer_min_x{-4.0};
+-  double cloud_filter_outer_max_x{4.0};
+-  double cloud_filter_outer_min_y{-4.0};
+-  double cloud_filter_outer_max_y{4.0};
+-  double cloud_filter_body_min_x{-0.45};
+-  double cloud_filter_body_max_x{0.45};
+-  double cloud_filter_body_min_y{-0.25};
+-  double cloud_filter_body_max_y{0.25};
+-
+-  bool direct_line_mode{true};
+-  bool judge_close{false};
+-  bool change_close{true};
+-  bool backward_mode{false};
+-  bool judge_turn{false};
+-
+-  double xy_tolerance{0.1};
+-  double yaw_tolerance{0.1};
+-  int block_number{1};
+-  double dwa_fine_tune_distance{0.5};
+-
+-  double weight_goal{1.0};
+-  double weight_yaw{0.5};
+-  double weight_speed_y{0.2};
+-  double weight_obstacle_1{0.6};
+-  double weight_obstacle_2{0.8};
+-  double weight_obstacle_3{1.0};
+-
+-  double local_point_distance{3.0};
+-  double local_point_distance_v_max{5.0};
+-  bool local_try{true};
+-  bool strict_external_local_goal{true};
+-  // global_planner v1.0.10 calculateGlobalPoint compatibility mode.  These
+-  // parameters are intentionally separate from the legacy ROS2 fallback.
+-  bool use_dog_global_local_goal{true};
+-  double dog_local_goal_max_trajectory_range{2.0};
+-  double dog_local_goal_local_point_distance{0.0};
+-  double dog_local_goal_local_point_distance_v_max{0.0};
+-  double dog_local_goal_max_speed_x{1.0};
+-  double dog_local_goal_step_size{0.4};
+-  double dog_local_goal_sharp_turn_angle_deg{45.0};
+-  int dog_local_goal_search_window{10};
+-  double dog_local_goal_path_epsilon{1e-6};
+-  // 参考 TEB：裁剪已走路径，并只在局部栅格有效半径内截取前方全局路径段。
+-  double global_plan_prune_distance{0.5};
+-  double global_plan_local_map_ratio{0.85};
+-
+-  int path_count{4641};
+-  int path_sample_count{10};
+-  double grid_voxel_size{0.05};
+-  double grid_voxel_offset_x{-1.475};
+-  double grid_voxel_offset_y{-1.975};
+-  int grid_voxel_count_x{90};
+-  int grid_voxel_count_y{80};
+-
+-  double turn_yaw_kp{1.5};
+-  double angle_threshold_deg{30.0};
+-  double sum_angle_threshold_deg{75.0};
+-  double min_segment_length{0.02};
+-  double track_distance{1.5};
+-  double speed_ratio{1.0};
+-  double speed_ratio_yaw{1.0};
+-
+-  double direct_min_yaw{0.7};
+-  double direct_min_x{0.25};
+-  double direct_min_y{0.25};
+-  double planner_min_yaw{0.25};
+-  double planner_min_x{0.25};
+-  double planner_min_y{0.25};
+-  double direct_line_yaw_min{0.2};
+-  double close_deceleration{1.0};
+-  double proximity_distance{0.5};
+-  double warning_threshold{10.0};
+-  double velocity_acceleration_threshold{1.0};
+-  double x_acc_increment{0.05};
+-
+-  int count_num{10};
+-  double only_rotate_yaw{0.35};
+-  double adjust_yaw_min_deg{1.0};
+-  double rotate_detect_distance{0.0};
+-  double turn_approach_threshold{0.2};
+-  double monitor_loop_frequency{10.0};
+-  double planner_frequency{10.0};
+-  double sharp_turn_angle_deg{60.0};
+-  bool strict_binary_path_hysteresis{false};
+-  bool enable_path_hysteresis{false};
+-
+-  // ROS2-only interface knobs. These are not planner-algorithm extensions.
+-  std::string base_frame{"base_link"};
+-  std::string global_frame{"odom"};
+-  std::string path_folder;
+-  bool publish_debug{true};
+-  // 性能统计默认关闭；启用后仅记录耗时，不改变规划结果。
+-  bool performance_log{false};
+-  int performance_log_interval_ms{1000};
+-  // 仅发布规划器实际使用的二维占据栅格，不参与 DWA 与直线模式的任何判断。
+-  bool publish_occupancy_grid{true};
+-  std::string occupancy_grid_topic{"/m20_dog_v03/local_occupancy"};
+-  // DWA 从全局路径选择的当前前视点，使用 global_frame 发布，供 RViz 调试。
+-  std::string lookahead_point_topic{"/m20_dog_v03/lookahead_point"};
+-  double local_goal_timeout{1.0};
+-  bool enforce_cloud_frame{true};
+-  // 仅用于诊断：指令非零而实际里程计持续静止时输出疑似碰撞/受阻日志，不改变控制。
+-  double motion_feedback_timeout{0.5};
+-  double motion_stall_command_linear_threshold{0.05};
+-  double motion_stall_command_yaw_threshold{0.05};
+-  double motion_stall_actual_linear_threshold{0.03};
+-  double motion_stall_actual_yaw_threshold{0.03};
+-  double motion_stall_duration{0.5};
+-};
+-}  // namespace m20_local_planner_ros2
++#pragma once
++#include <string>
++
++namespace m20_local_planner_ros2
++{
++struct PlannerConfig
++{
++  // Names intentionally mirror the recovered YAML/binary parameters.
++  double look_ahead_distance{1.5};
++  double max_speed_x{1.5};
++  double max_speed_y{0.6};
++  // V5.1: far-stage DWA only selects templates with |vy| <= this cap, so
++  // normal path following does not crab sideways. Near-goal fine tuning
++  // (within dwa_fine_tune_distance) still uses max_speed_y.
++  double max_lateral_speed_track{0.15};
++  double max_theta{1.0};
++  double braking_deceleration{1.0};
++  double stop_distance{0.7};
++  double max_v_threshold{1.2};
++
++  double robot_length{0.84};
++  double robot_width{0.5};
++  double sensor_offset_x{0.0};
++  double sensor_offset_y{0.0};
++  double obstacle_height_threshold{0.10};
++  double goal_in_obstacle_distance{0.25};
++  double goal_in_obstacle_z{0.5};
++  int point_per_path_threshold{1};
++
++  double grid_size{0.05};
++  int grid_occupancy_count{2};
++  double grid_z_min{-0.30};
++  double grid_z_max{0.60};
++  bool enable_cloud_stacking{false};
++  int cloud_stack_size{1};
++
++  // 点云在进入规划栅格前的统一过滤参数。调试占据图与碰撞判断均使用过滤后的点。
++  bool enable_cloud_filter{true};
++  double cloud_filter_z_min{0.10};
++  double cloud_filter_z_max{0.60};
++  double cloud_filter_outer_min_x{-4.0};
++  double cloud_filter_outer_max_x{4.0};
++  double cloud_filter_outer_min_y{-4.0};
++  double cloud_filter_outer_max_y{4.0};
++  double cloud_filter_body_min_x{-0.45};
++  double cloud_filter_body_max_x{0.45};
++  double cloud_filter_body_min_y{-0.25};
++  double cloud_filter_body_max_y{0.25};
++
++  bool direct_line_mode{true};
++  bool judge_close{false};
++  bool change_close{true};
++  bool backward_mode{false};
++  bool judge_turn{false};
++
++  double xy_tolerance{0.1};
++  double yaw_tolerance{0.1};
++  int block_number{1};
++  double dwa_fine_tune_distance{0.5};
++
++  double weight_goal{1.0};
++  double weight_yaw{0.5};
++  double weight_speed_y{0.2};
++  double weight_obstacle_1{0.6};
++  double weight_obstacle_2{0.8};
++  double weight_obstacle_3{1.0};
++
++  double local_point_distance{3.0};
++  double local_point_distance_v_max{5.0};
++  bool local_try{true};
++  bool strict_external_local_goal{true};
++  // global_planner v1.0.10 calculateGlobalPoint compatibility mode.  These
++  // parameters are intentionally separate from the legacy ROS2 fallback.
++  bool use_dog_global_local_goal{true};
++  double dog_local_goal_max_trajectory_range{2.0};
++  double dog_local_goal_local_point_distance{0.0};
++  double dog_local_goal_local_point_distance_v_max{0.0};
++  double dog_local_goal_max_speed_x{1.0};
++  double dog_local_goal_step_size{0.4};
++  double dog_local_goal_sharp_turn_angle_deg{45.0};
++  int dog_local_goal_search_window{10};
++  double dog_local_goal_path_epsilon{1e-6};
++  // 参考 TEB：裁剪已走路径，并只在局部栅格有效半径内截取前方全局路径段。
++  double global_plan_prune_distance{0.5};
++  double global_plan_local_map_ratio{0.85};
++
++  int path_count{4641};
++  int path_sample_count{10};
++  double grid_voxel_size{0.05};
++  double grid_voxel_offset_x{-1.475};
++  double grid_voxel_offset_y{-1.975};
++  int grid_voxel_count_x{90};
++  int grid_voxel_count_y{80};
++
++  double turn_yaw_kp{1.5};
++  double angle_threshold_deg{30.0};
++  double sum_angle_threshold_deg{75.0};
++  double min_segment_length{0.02};
++  double track_distance{1.5};
++  double speed_ratio{1.0};
++  double speed_ratio_yaw{1.0};
++
++  double direct_min_yaw{0.7};
++  double direct_min_x{0.25};
++  double direct_min_y{0.25};
++  double planner_min_yaw{0.25};
++  double planner_min_x{0.25};
++  double planner_min_y{0.25};
++  double direct_line_yaw_min{0.2};
++  double close_deceleration{1.0};
++  double proximity_distance{0.5};
++  double warning_threshold{10.0};
++  double velocity_acceleration_threshold{1.0};
++  double x_acc_increment{0.05};
++
++  int count_num{10};
++  double only_rotate_yaw{0.35};
++  double adjust_yaw_min_deg{1.0};
++  double rotate_detect_distance{0.0};
++  double turn_approach_threshold{0.2};
++  double monitor_loop_frequency{10.0};
++  double planner_frequency{10.0};
++  double sharp_turn_angle_deg{60.0};
++  bool strict_binary_path_hysteresis{false};
++  bool enable_path_hysteresis{false};
++
++  // ROS2-only interface knobs. These are not planner-algorithm extensions.
++  std::string base_frame{"base_link"};
++  std::string global_frame{"odom"};
++  std::string path_folder;
++  bool publish_debug{true};
++  // 性能统计默认关闭；启用后仅记录耗时，不改变规划结果。
++  bool performance_log{false};
++  int performance_log_interval_ms{1000};
++  // 仅发布规划器实际使用的二维占据栅格，不参与 DWA 与直线模式的任何判断。
++  bool publish_occupancy_grid{true};
++  std::string occupancy_grid_topic{"/m20_dog_v03/local_occupancy"};
++  // DWA 从全局路径选择的当前前视点，使用 global_frame 发布，供 RViz 调试。
++  std::string lookahead_point_topic{"/m20_dog_v03/lookahead_point"};
++  double local_goal_timeout{1.0};
++  bool enforce_cloud_frame{true};
++  // 仅用于诊断：指令非零而实际里程计持续静止时输出疑似碰撞/受阻日志，不改变控制。
++  double motion_feedback_timeout{0.5};
++  double motion_stall_command_linear_threshold{0.05};
++  double motion_stall_command_yaw_threshold{0.05};
++  double motion_stall_actual_linear_threshold{0.03};
++  double motion_stall_actual_yaw_threshold{0.03};
++  double motion_stall_duration{0.5};
++};
++}  // namespace m20_local_planner_ros2
+diff -ruN m20pkg/src/dwa_planner.cpp m20pkg_v51_dev/src/dwa_planner.cpp
+--- m20pkg/src/dwa_planner.cpp	2026-09-22 15:48:10.000000000 +0800
++++ m20pkg_v51_dev/src/dwa_planner.cpp	2026-12-24 14:16:25.342094900 +0800
+@@ -1,762 +1,765 @@
+-#include "m20_local_planner_ros2_dog_v03/dwa_planner.hpp"
+-
+-#include <algorithm>
+-#include <chrono>
+-#include <cmath>
+-#include <cstring>
+-#include <limits>
+-#include <queue>
+-
+-#include <sensor_msgs/msg/point_field.hpp>
+-
+-#include "m20_local_planner_ros2_dog_v03/binary_selection_policy.hpp"
+-
+-namespace m20_local_planner_ros2
+-{
+-namespace
+-{
+-void setFloat(uint8_t * dst, float value) {std::memcpy(dst, &value, sizeof(float));}
+-
+-double elapsedMilliseconds(
+-  const std::chrono::steady_clock::time_point & begin,
+-  const std::chrono::steady_clock::time_point & end)
+-{
+-  return std::chrono::duration<double, std::milli>(end - begin).count();
+-}
+-
+-DogLocalGoalConfig dogLocalGoalConfig(const PlannerConfig & config)
+-{
+-  DogLocalGoalConfig dog;
+-  dog.max_trajectory_range = config.dog_local_goal_max_trajectory_range;
+-  dog.local_point_distance = config.dog_local_goal_local_point_distance;
+-  dog.local_point_distance_v_max = config.dog_local_goal_local_point_distance_v_max;
+-  dog.max_speed_x = config.dog_local_goal_max_speed_x;
+-  dog.step_size = config.dog_local_goal_step_size;
+-  dog.sharp_turn_angle_deg = config.dog_local_goal_sharp_turn_angle_deg;
+-  dog.search_window = config.dog_local_goal_search_window;
+-  return dog;
+-}
+-}
+-
+-DwaPlanner::DwaPlanner(const PlannerConfig & config, std::shared_ptr<const PathLibrary> library)
+-: config_(config), library_(std::move(library)), dog_local_goal_selector_(dogLocalGoalConfig(config))
+-{
+-  const std::size_t n = library_->trajectories().size();
+-  path_data_.path_penalty.resize(n, 0);
+-  path_data_.path_penalty_1.resize(n, 0U);
+-  path_data_.path_penalty_2.resize(n, 0U);
+-  path_data_.path_penalty_3.resize(n, 0U);
+-}
+-
+-void DwaPlanner::updateGoal(double x, double y, double yaw)
+-{
+-  final_goal_global_ = Pose2D{x, y, yaw};
+-  have_final_goal_ = true;
+-  have_explicit_final_goal_ = true;
+-}
+-
+-void DwaPlanner::updateOdom(double x, double y, double yaw)
+-{
+-  odom_ = Pose2D{x, y, yaw}; have_odom_ = true;
+-}
+-
+-void DwaPlanner::pathHandler(const nav_msgs::msg::Path * path)
+-{
+-  if (path == nullptr) {
+-    have_global_path_ = false;
+-    global_path_.poses.clear();
+-    dog_local_goal_selector_.clear();
+-    have_local_goal_ = false;
+-    return;
+-  }
+-  const bool path_changed = !have_global_path_ || !sameGlobalPath(global_path_, *path);
+-  global_path_ = *path; have_global_path_ = !global_path_.poses.empty();
+-  if (!have_global_path_) {
+-    dog_local_goal_selector_.clear();
+-    have_local_goal_ = false;
+-    return;
+-  }
+-
+-  const Pose2D path_end = poseFromStamped(global_path_.poses.back());
+-  const double endpoint_delta = std::hypot(
+-    path_end.x - final_goal_global_.x, path_end.y - final_goal_global_.y);
+-  // Preserve an explicit /goal_pose yaw when Nav2's path terminates at the same
+-  // task goal.  A path to a genuinely different endpoint starts a new task and
+-  // falls back to the path-end orientation.
+-  const double endpoint_match_tolerance = std::max(0.05, config_.xy_tolerance);
+-  if (!have_explicit_final_goal_ || !have_final_goal_ ||
+-    endpoint_delta > endpoint_match_tolerance)
+-  {
+-    final_goal_global_ = path_end;
+-    have_final_goal_ = true;
+-    have_explicit_final_goal_ = false;
+-  }
+-  if (path_changed) {
+-    resetDogLocalGoalPath();
+-    have_local_goal_ = false;
+-  }
+-}
+-
+-bool DwaPlanner::sameGlobalPath(
+-  const nav_msgs::msg::Path & lhs, const nav_msgs::msg::Path & rhs) const
+-{
+-  if (lhs.header.frame_id != rhs.header.frame_id) {return false;}
+-  if (lhs.poses.size() != rhs.poses.size()) {return false;}
+-  const double epsilon = std::max(0.0, config_.dog_local_goal_path_epsilon);
+-  for (std::size_t i = 0U; i < lhs.poses.size(); ++i) {
+-    const Pose2D a = poseFromStamped(lhs.poses[i]);
+-    const Pose2D b = poseFromStamped(rhs.poses[i]);
+-    if (std::abs(a.x - b.x) > epsilon || std::abs(a.y - b.y) > epsilon ||
+-      std::abs(normalizeAngle(a.yaw - b.yaw)) > epsilon)
+-    {
+-      return false;
+-    }
+-  }
+-  return true;
+-}
+-
+-void DwaPlanner::resetDogLocalGoalPath()
+-{
+-  std::vector<Pose2D> ordered_path;
+-  ordered_path.reserve(global_path_.poses.size());
+-  for (const auto & pose : global_path_.poses) {
+-    ordered_path.push_back(poseFromStamped(pose));
+-  }
+-  dog_local_goal_selector_.reset(ordered_path);
+-}
+-
+-void DwaPlanner::updateLocalGoal(const geometry_msgs::msg::PoseStamped * goal)
+-{
+-  if (goal == nullptr) {have_local_goal_ = false; return;}
+-  local_goal_global_ = poseFromStamped(*goal); have_local_goal_ = true;
+-}
+-
+-void DwaPlanner::resetNavigation()
+-{
+-  final_goal_global_ = Pose2D{};
+-  local_goal_global_ = Pose2D{};
+-  have_final_goal_ = false;
+-  have_explicit_final_goal_ = false;
+-  have_local_goal_ = false;
+-  local_goal_fresh_ = false;
+-  global_path_ = nav_msgs::msg::Path{};
+-  have_global_path_ = false;
+-  dog_local_goal_selector_.clear();
+-  selected_path_ = -1;
+-  previous_selected_path_ = -1;
+-  selected_score_ = 0.0;
+-  judge_path_rejected_ = 0U;
+-  resetPathPenalties(&path_data_);
+-}
+-
+-void DwaPlanner::updateMap(std::shared_ptr<const GridMapSnapshot> snapshot) {map_ = std::move(snapshot);}
+-
+-Pose2D DwaPlanner::poseFromStamped(const geometry_msgs::msg::PoseStamped & pose)
+-{
+-  const auto & q = pose.pose.orientation;
+-  const double sy = 2.0 * (q.w * q.z + q.x * q.y);
+-  const double cy = 1.0 - 2.0 * (q.y * q.y + q.z * q.z);
+-  return Pose2D{pose.pose.position.x, pose.pose.position.y, std::atan2(sy, cy)};
+-}
+-
+-Pose2D DwaPlanner::globalToBase(const Pose2D & global) const
+-{
+-  const double dx = global.x - odom_.x;
+-  const double dy = global.y - odom_.y;
+-  const double c = std::cos(odom_.yaw), s = std::sin(odom_.yaw);
+-  return Pose2D{c * dx + s * dy, -s * dx + c * dy, normalizeAngle(global.yaw - odom_.yaw)};
+-}
+-
+-void DwaPlanner::resetPathPenalties(PathData * data) const
+-{
+-  std::fill(data->path_penalty.begin(), data->path_penalty.end(), 0);
+-  std::fill(data->path_penalty_1.begin(), data->path_penalty_1.end(), 0U);
+-  std::fill(data->path_penalty_2.begin(), data->path_penalty_2.end(), 0U);
+-  std::fill(data->path_penalty_3.begin(), data->path_penalty_3.end(), 0U);
+-}
+-
+-bool DwaPlanner::velocityFeasible(const Trajectory & trajectory) const
+-{
+-  const double vx = trajectory.velocity.x;
+-  const double vy = trajectory.velocity.y;
+-  const double wz = trajectory.velocity.yaw;
+-  if (vx > config_.max_speed_x) {return false;}
+-  if (std::abs(vx) > kVelocityZeroThreshold && std::abs(vx) < config_.planner_min_x) {return false;}
+-  if (std::abs(vy) > kVelocityZeroThreshold && std::abs(vy) < config_.planner_min_y) {return false;}
+-  if (std::abs(wz) > kVelocityZeroThreshold && std::abs(wz) < config_.planner_min_yaw) {return false;}
+-  return true;
+-}
+-
+-void DwaPlanner::updatePathPenalty(PathData * data)
+-{
+-  if (!map_) {return;}
+-  const auto update_count = [&](const CorrespondenceTable & table, int grid_id) {
+-      const int32_t * b = table.begin(static_cast<std::size_t>(grid_id));
+-      const int32_t * e = table.end(static_cast<std::size_t>(grid_id));
+-      if (!b || !e) {return;}
+-      for (auto it = b; it != e; ++it) {
+-        const int id = *it;
+-        if (id >= 0 && static_cast<std::size_t>(id) < data->path_penalty.size()) {
+-          ++data->path_penalty[static_cast<std::size_t>(id)];  // duplicates intentionally count
+-        }
+-      }
+-    };
+-  const auto update_flag = [](const CorrespondenceTable & table, int grid_id, std::vector<uint8_t> * flags) {
+-      const int32_t * b = table.begin(static_cast<std::size_t>(grid_id));
+-      const int32_t * e = table.end(static_cast<std::size_t>(grid_id));
+-      if (!b || !e) {return;}
+-      for (auto it = b; it != e; ++it) {
+-        const int id = *it;
+-        if (id >= 0 && static_cast<std::size_t>(id) < flags->size()) {
+-          (*flags)[static_cast<std::size_t>(id)] = 1U;
+-        }
+-      }
+-    };
+-
+-  for (const int grid_id : map_->occupied_ids) {
+-    update_count(library_->collisionTable(), grid_id);
+-    update_flag(library_->penalty1Table(), grid_id, &data->path_penalty_1);
+-    update_flag(library_->penalty2Table(), grid_id, &data->path_penalty_2);
+-    update_flag(library_->penalty3Table(), grid_id, &data->path_penalty_3);
+-  }
+-}
+-
+-bool DwaPlanner::judgePath(
+-  int path_id, const std::vector<int> &, const std::vector<int> &) const
+-{
+-  if (!map_ || path_id < 0 || static_cast<std::size_t>(path_id) >= library_->trajectories().size()) {
+-    return false;
+-  }
+-  const auto & trajectory = library_->trajectories()[static_cast<std::size_t>(path_id)];
+-  const double half_l = config_.robot_length * 0.5;
+-  const double half_w = config_.robot_width * 0.5;
+-  int blocked = 0;
+-  const double wz = trajectory.velocity.yaw;
+-
+-  for (std::size_t i = 0; i < trajectory.samples.size(); ++i) {
+-    const auto & sample = trajectory.samples[i];
+-    // Binary computes (i+1)*wz*0.1; path files are generated with the same horizon.
+-    const double yaw = static_cast<double>(i + 1U) * wz * 0.1;
+-    const double c = std::cos(yaw), s = std::sin(yaw);
+-    for (const auto & obstacle : map_->points) {
+-      const double dx = static_cast<double>(obstacle.x) - sample.x;
+-      const double dy = static_cast<double>(obstacle.y) - sample.y;
+-      if (dx * dx + dy * dy > 4.0) {continue;}  // recovered 2 m pre-check
+-      const double longitudinal = dx * c + dy * s;
+-      const double lateral = -dx * s + dy * c;
+-      if (std::abs(longitudinal) <= half_l && std::abs(lateral) <= half_w) {
+-        ++blocked;
+-        if (blocked >= std::max(1, config_.block_number)) {return false;}
+-      }
+-    }
+-  }
+-  return true;
+-}
+-
+-double DwaPlanner::pathScore(
+-  const Trajectory & trajectory, std::size_t path_id, const PathData & data,
+-  const Pose2D & goal_base) const
+-{
+-  // Bag-verified V3.0.14 formula: the direction term is the bearing from the
+-  // robot origin to local_goal minus the candidate endpoint yaw.  Using the
+-  // bearing from candidate endpoint to local_goal changes vy/wz selection.
+-  const double dx = goal_base.x - config_.speed_ratio * trajectory.endpoint.x;
+-  const double dy = goal_base.y - config_.speed_ratio * trajectory.endpoint.y;
+-  const double distance = std::hypot(dx, dy);
+-  const double residual_heading = normalizeAngle(
+-    std::atan2(goal_base.y, goal_base.x) -
+-    config_.speed_ratio_yaw * trajectory.endpoint.yaw);
+-  const double forward_penalty = trajectory.velocity.x <= kVelocityZeroThreshold ? 1.0 : 0.0;
+-  return config_.weight_goal * distance +
+-    config_.weight_yaw * std::abs(residual_heading) +
+-    config_.weight_obstacle_3 * data.path_penalty_3[path_id] +
+-    config_.weight_obstacle_2 * data.path_penalty_2[path_id] +
+-    config_.weight_obstacle_1 * data.path_penalty_1[path_id] +
+-    config_.weight_speed_y * std::abs(trajectory.velocity.y) +
+-    forward_penalty;
+-}
+-
+-int DwaPlanner::pathScoreAndSelect(PathData * data, int)
+-{
+-  if (!have_odom_ || !have_local_goal_) {return -1;}
+-  const Pose2D goal_base = globalToBase(local_goal_global_);
+-  const std::size_t n = library_->trajectories().size();
+-
+-  // The binary performs the initial selection plus at most 100 re-selections.
+-  for (int retry = 0; retry <= 100; ++retry) {
+-    int best_id = -1;
+-    double best_score = std::numeric_limits<double>::infinity();
+-    for (std::size_t i = 0; i < n; ++i) {
+-      if (data->path_penalty[i] >= config_.point_per_path_threshold) {continue;}
+-      const double score = pathScore(library_->trajectories()[i], i, *data, goal_base);
+-      if (score < best_score) {best_score = score; best_id = static_cast<int>(i);}
+-    }
+-    if (best_id < 0) {return -1;}
+-
+-    if (!config_.enable_path_hysteresis) {
+-      if (judgePath(best_id)) {
+-        selected_score_ = best_score;
+-        previous_selected_path_ = best_id;
+-        return best_id;
+-      }
+-    } else if (config_.strict_binary_path_hysteresis) {
+-      // Experimental persistent interpretation of the comparison block found
+-      // in V3.0.14.  The shipped dog binary resets its saved id/score at every
+-      // pathScoreAndSelect() entry, so this branch is not active dog runtime
+-      // behavior and remains disabled by default.
+-      if (judgePath(best_id)) {
+-        if (previous_selected_path_ >= 0 &&
+-          static_cast<std::size_t>(previous_selected_path_) < n &&
+-          shouldRestorePreviousPathBinary(
+-            retry, best_id, best_score, previous_selected_path_, selected_score_))
+-        {
+-          return previous_selected_path_;
+-        }
+-        selected_score_ = best_score;
+-        previous_selected_path_ = best_id;
+-        return best_id;
+-      }
+-    } else {
+-      // Safer optional behavior: rescore the old path against the current goal
+-      // and map, then validate the final selection in this cycle.
+-      if (previous_selected_path_ >= 0 &&
+-        static_cast<std::size_t>(previous_selected_path_) < n &&
+-        data->path_penalty[static_cast<std::size_t>(previous_selected_path_)] < config_.point_per_path_threshold)
+-      {
+-        const std::size_t pi = static_cast<std::size_t>(previous_selected_path_);
+-        const double old_score = pathScore(library_->trajectories()[pi], pi, *data, goal_base);
+-        if (old_score <= best_score + 0.3) {best_id = previous_selected_path_; best_score = old_score;}
+-      }
+-      if (judgePath(best_id)) {
+-        selected_score_ = best_score;
+-        previous_selected_path_ = best_id;
+-        return best_id;
+-      }
+-    }
+-    // Recovered retry behavior marks failed selected path with 10 then reselects.
+-    ++judge_path_rejected_;
+-    data->path_penalty[static_cast<std::size_t>(best_id)] = 10;
+-  }
+-  return -1;
+-}
+-
+-bool DwaPlanner::judgeGoalInObstacle(double goal_x, double goal_y, double goal_z) const
+-{
+-  (void)goal_z;
+-  if (!map_) {return false;}
+-  const double r2 = config_.goal_in_obstacle_distance * config_.goal_in_obstacle_distance;
+-  for (const auto & p : map_->points) {
+-    if (static_cast<double>(p.z) > config_.goal_in_obstacle_z) {continue;}
+-    const double dx = p.x - goal_x, dy = p.y - goal_y;
+-    if (dx * dx + dy * dy <= r2) {return true;}
+-  }
+-  return false;
+-}
+-
+-bool DwaPlanner::judgeRotate(double rotate_yaw) const
+-{
+-  if (!map_ || std::abs(rotate_yaw) < 1e-6) {return true;}
+-  const double inflate = std::max(0.0, config_.rotate_detect_distance);
+-  const double half_l = config_.robot_length * 0.5 + inflate;
+-  const double half_w = config_.robot_width * 0.5 + inflate;
+-  const double outer_radius = std::hypot(half_l, half_w);
+-  const double step = std::copysign(0.05, rotate_yaw);
+-  for (const auto & p : map_->points) {
+-    if (std::hypot(p.x, p.y) > outer_radius) {continue;}
+-    for (double yaw = 0.0;
+-      (step > 0.0) ? yaw <= rotate_yaw : yaw >= rotate_yaw;
+-      yaw += step)
+-    {
+-      const double c = std::cos(yaw), s = std::sin(yaw);
+-      const double bx = p.x * c + p.y * s;
+-      const double by = -p.x * s + p.y * c;
+-      if (std::abs(bx) <= half_l && std::abs(by) <= half_w) {return false;}
+-    }
+-    const double c = std::cos(rotate_yaw), s = std::sin(rotate_yaw);
+-    const double bx = p.x * c + p.y * s;
+-    const double by = -p.x * s + p.y * c;
+-    if (std::abs(bx) <= half_l && std::abs(by) <= half_w) {return false;}
+-  }
+-  return true;
+-}
+-
+-bool DwaPlanner::curvature_check(
+-  std::pair<double, double> p0, std::pair<double, double> p1,
+-  std::pair<double, double> p2) const
+-{
+-  const double ax = p1.first - p0.first, ay = p1.second - p0.second;
+-  const double bx = p2.first - p1.first, by = p2.second - p1.second;
+-  const double la = std::hypot(ax, ay), lb = std::hypot(bx, by);
+-  if (!std::isfinite(la) || !std::isfinite(lb) || la < 1e-6 || lb < 1e-6) {return false;}
+-  const double cosine = clampValue((ax * bx + ay * by) / (la * lb), -1.0, 1.0);
+-  const double angle = std::acos(cosine);
+-  return angle > config_.sharp_turn_angle_deg * kPi / 180.0;
+-}
+-
+-bool DwaPlanner::calculateGlobalPoint(
+-  const nav_msgs::msg::Path & path, double robot_x, double robot_y, double robot_yaw,
+-  double final_goal_yaw, double)
+-{
+-  if (path.poses.empty()) {return false;}
+-  const double max_plan_length = config_.max_speed_x > config_.max_v_threshold ?
+-    config_.local_point_distance_v_max : config_.local_point_distance;
+-
+-  // 参考 TEB transformGlobalPlan：从裁剪后的路径中找最近离散点。0.05m 内找到局部
+-  // 极小值后距离重新增大即停止，避免回环或自交路径跳到错误的后续分支。
+-  std::size_t closest = 0U;
+-  double closest_distance_sq = std::numeric_limits<double>::infinity();
+-  bool reached_local_minimum = false;
+-  for (std::size_t i = 0U; i < path.poses.size(); ++i) {
+-    const double dx = robot_x - path.poses[i].pose.position.x;
+-    const double dy = robot_y - path.poses[i].pose.position.y;
+-    const double distance_sq = dx * dx + dy * dy;
+-    if (reached_local_minimum && distance_sq > closest_distance_sq) {break;}
+-    if (distance_sq < closest_distance_sq) {
+-      closest_distance_sq = distance_sq;
+-      closest = i;
+-      if (closest_distance_sq < 0.05 * 0.05) {reached_local_minimum = true;}
+-    }
+-  }
+-
+-  // 与 TEB 在 local costmap 中截取局部路径相同，这里使用 DWA 实际 body 栅格的有效半径。
+-  const double grid_half_x = 0.5 * config_.grid_voxel_count_x * config_.grid_voxel_size;
+-  const double grid_half_y = 0.5 * config_.grid_voxel_count_y * config_.grid_voxel_size;
+-  const double local_map_radius = std::max(0.0, config_.global_plan_local_map_ratio) *
+-    std::max(grid_half_x, grid_half_y);
+-  if (local_map_radius <= 0.0 || closest_distance_sq > local_map_radius * local_map_radius) {
+-    have_local_goal_ = false;
+-    return false;
+-  }
+-
+-  std::size_t selected = closest;
+-  double plan_length = 0.0;
+-  for (std::size_t i = closest; i < path.poses.size(); ++i) {
+-    const double dx = robot_x - path.poses[i].pose.position.x;
+-    const double dy = robot_y - path.poses[i].pose.position.y;
+-    if (dx * dx + dy * dy > local_map_radius * local_map_radius) {break;}
+-
+-    if (i > closest) {
+-      const auto & previous = path.poses[i - 1U].pose.position;
+-      const auto & current = path.poses[i].pose.position;
+-      const double segment_length = std::hypot(current.x - previous.x, current.y - previous.y);
+-      if (max_plan_length > 0.0 && plan_length + segment_length > max_plan_length) {break;}
+-      plan_length += segment_length;
+-    }
+-    selected = i;
+-    if (config_.judge_turn && i > closest && i + 1U < path.poses.size()) {
+-      const auto & a = path.poses[i - 1U].pose.position;
+-      const auto & b = path.poses[i].pose.position;
+-      const auto & c = path.poses[i + 1U].pose.position;
+-      if (curvature_check({a.x, a.y}, {b.x, b.y}, {c.x, c.y})) {
+-        break;
+-      }
+-    }
+-  }
+-
+-  Pose2D goal;
+-  goal.x = path.poses[selected].pose.position.x;
+-  goal.y = path.poses[selected].pose.position.y;
+-  if (selected + 1U < path.poses.size()) {
+-    const auto & next = path.poses[selected + 1U].pose.position;
+-    if (std::hypot(next.x - goal.x, next.y - goal.y) > 1e-6) {
+-      goal.yaw = std::atan2(next.y - goal.y, next.x - goal.x);
+-    } else {goal.yaw = final_goal_yaw;}
+-  } else {goal.yaw = final_goal_yaw;}
+-  (void)robot_yaw;
+-  local_goal_global_ = goal; have_local_goal_ = true;
+-  return true;
+-}
+-
+-void DwaPlanner::pruneGlobalPlan(double robot_x, double robot_y)
+-{
+-  if (global_path_.poses.empty()) {return;}
+-  const double threshold_sq = config_.global_plan_prune_distance * config_.global_plan_prune_distance;
+-  for (std::size_t i = 0U; i < global_path_.poses.size(); ++i) {
+-    const double dx = robot_x - global_path_.poses[i].pose.position.x;
+-    const double dy = robot_y - global_path_.poses[i].pose.position.y;
+-    if (dx * dx + dy * dy < threshold_sq) {
+-      if (i > 0U) {
+-        global_path_.poses.erase(global_path_.poses.begin(), global_path_.poses.begin() + i);
+-      }
+-      return;
+-    }
+-  }
+-}
+-
+-PathData * DwaPlanner::selectCurrentPathData(double) {return &path_data_;}
+-
+-bool DwaPlanner::getLocalGoal(double & x, double & y, double & yaw) const
+-{
+-  if (!have_local_goal_) {return false;}
+-  x = local_goal_global_.x; y = local_goal_global_.y; yaw = local_goal_global_.yaw; return true;
+-}
+-
+-std::vector<std::vector<PointXYZ>> DwaPlanner::clusterObstacle(const std::vector<PointXYZ> & points) const
+-{
+-  // Symbol exists in the binary but no active call site was found in the recovered main DWA path.
+-  // Keep a lightweight implementation for parity/debugging without changing runDWA behavior.
+-  std::vector<std::vector<PointXYZ>> clusters;
+-  if (points.empty()) {return clusters;}
+-  const double threshold2 = 0.20 * 0.20;
+-  std::vector<uint8_t> used(points.size(), 0U);
+-  for (std::size_t i = 0; i < points.size(); ++i) {
+-    if (used[i]) {continue;}
+-    clusters.emplace_back();
+-    std::queue<std::size_t> q; q.push(i); used[i] = 1U;
+-    while (!q.empty()) {
+-      const auto a = q.front(); q.pop(); clusters.back().push_back(points[a]);
+-      for (std::size_t j = 0; j < points.size(); ++j) {
+-        if (used[j]) {continue;}
+-        const double dx = points[a].x - points[j].x, dy = points[a].y - points[j].y;
+-        if (dx * dx + dy * dy <= threshold2) {used[j] = 1U; q.push(j);}
+-      }
+-    }
+-  }
+-  return clusters;
+-}
+-
+-void DwaPlanner::cmdVelLimit(geometry_msgs::msg::Twist & cmd, int) const
+-{
+-  // Recovered binary behavior: this function clamps only maximum magnitudes.
+-  // Minimum executable speeds are enforced in runDWA's trajectory pre-filter and
+-  // explicitly inside the near-goal CmdCalculate branches. No acceleration smoothing here.
+-  cmd.linear.x = clampValue(cmd.linear.x, -config_.max_speed_x, config_.max_speed_x);
+-  cmd.linear.y = clampValue(cmd.linear.y, -config_.max_speed_y, config_.max_speed_y);
+-  cmd.angular.z = clampValue(cmd.angular.z, -config_.max_theta, config_.max_theta);
+-}
+-
+-geometry_msgs::msg::Twist DwaPlanner::CmdCalculate(
+-  PathData *, double goal_x, double goal_y, double goal_yaw, int path_id, int mode,
+-  DwaRunResult * result)
+-{
+-  geometry_msgs::msg::Twist cmd;
+-  if (path_id < 0 || static_cast<std::size_t>(path_id) >= library_->trajectories().size()) {return cmd;}
+-  const Pose2D goal_base = globalToBase(Pose2D{goal_x, goal_y, goal_yaw});
+-  const double distance = std::hypot(goal_base.x, goal_base.y);
+-
+-  if (distance > config_.dwa_fine_tune_distance) {
+-    // Recovered directly from the binary: far stage sends the selected template velocity.
+-    const auto & v = library_->trajectories()[static_cast<std::size_t>(path_id)].velocity;
+-    cmd.linear.x = v.x; cmd.linear.y = v.y; cmd.angular.z = v.yaw;
+-  } else if (distance > config_.xy_tolerance) {
+-    // Recovered fine-tune position branch:
+-    //   vx = close_deceleration * goal_base.x
+-    //   vy = close_deceleration * goal_base.y
+-    //   wz = 0
+-    // If both components are below dl_min_x/dl_min_y, the binary scales goal x/y
+-    // with a gain beginning at 0.5 and increasing by 0.05 until either component
+-    // reaches its corresponding direct-line minimum.
+-    cmd.linear.x = config_.close_deceleration * goal_base.x;
+-    cmd.linear.y = config_.close_deceleration * goal_base.y;
+-    cmd.angular.z = 0.0;
+-    if (std::abs(cmd.linear.x) < config_.direct_min_x &&
+-      std::abs(cmd.linear.y) < config_.direct_min_y)
+-    {
+-      double gain = 0.5;
+-      for (int i = 0; i < 100; ++i) {
+-        gain += 0.05;  // recovered constant at binary .rodata 0xd4288
+-        cmd.linear.x = goal_base.x * gain;
+-        cmd.linear.y = goal_base.y * gain;
+-        if (std::abs(cmd.linear.x) >= config_.direct_min_x ||
+-          std::abs(cmd.linear.y) >= config_.direct_min_y) {break;}
+-      }
+-    }
+-  } else {
+-    // Position reached: zero translation, then align final yaw.
+-    const double yaw_error = normalizeAngle(goal_base.yaw);
+-    if (std::abs(yaw_error) <= config_.yaw_tolerance) {
+-      if (result) {result->goal_reached = true; result->status = PlannerStatus::kIdleOrReached;}
+-      return cmd;
+-    }
+-    double yaw_cmd = 0.0;
+-    if (std::abs(yaw_error) < config_.direct_min_yaw) {
+-      yaw_cmd = std::copysign(config_.direct_min_yaw, yaw_error);
+-    } else {
+-      yaw_cmd = config_.turn_yaw_kp * yaw_error;  // shipped value 1.5; binary multiplies by 1.5
+-    }
+-    if (!judgeRotate(yaw_cmd)) {
+-      if (result) {result->rotation_blocked = true; result->status = PlannerStatus::kRotationUnsafe;}
+-      return geometry_msgs::msg::Twist{};
+-    }
+-    cmd.angular.z = yaw_cmd;
+-  }
+-  cmdVelLimit(cmd, mode);
+-  return cmd;
+-}
+-
+-geometry_msgs::msg::PoseStamped DwaPlanner::poseStampedBase(const Pose2D & pose) const
+-{
+-  geometry_msgs::msg::PoseStamped out; out.header.stamp = cycle_stamp_; out.header.frame_id = config_.base_frame;
+-  out.pose.position.x = pose.x; out.pose.position.y = pose.y;
+-  out.pose.orientation.z = std::sin(pose.yaw * 0.5); out.pose.orientation.w = std::cos(pose.yaw * 0.5);
+-  return out;
+-}
+-
+-nav_msgs::msg::Path DwaPlanner::calculateVizPath(int path_id) const
+-{
+-  nav_msgs::msg::Path path; path.header.stamp = cycle_stamp_; path.header.frame_id = config_.base_frame;
+-  if (path_id < 0 || static_cast<std::size_t>(path_id) >= library_->trajectories().size()) {return path;}
+-  const auto & t = library_->trajectories()[static_cast<std::size_t>(path_id)];
+-  for (const auto & sample : t.samples) {
+-    geometry_msgs::msg::PoseStamped p; p.header = path.header; p.pose.position.x = sample.x;
+-    p.pose.position.y = sample.y; p.pose.orientation.z = std::sin(sample.yaw * 0.5);
+-    p.pose.orientation.w = std::cos(sample.yaw * 0.5); path.poses.push_back(p);
+-  }
+-  return path;
+-}
+-
+-sensor_msgs::msg::PointCloud2 DwaPlanner::dataVisualization(const PathData & data) const
+-{
+-  sensor_msgs::msg::PointCloud2 cloud; cloud.header.stamp = cycle_stamp_; cloud.header.frame_id = config_.base_frame;
+-  cloud.height = 1U; cloud.is_bigendian = false; cloud.is_dense = true;
+-  cloud.fields.resize(4);
+-  const char * names[4] = {"x", "y", "z", "intensity"};
+-  for (int i = 0; i < 4; ++i) {
+-    cloud.fields[static_cast<std::size_t>(i)].name = names[i];
+-    cloud.fields[static_cast<std::size_t>(i)].offset = static_cast<uint32_t>(i * 4);
+-    cloud.fields[static_cast<std::size_t>(i)].datatype = sensor_msgs::msg::PointField::FLOAT32;
+-    cloud.fields[static_cast<std::size_t>(i)].count = 1U;
+-  }
+-  cloud.point_step = 16U;
+-  std::size_t point_count = 0U;
+-  for (std::size_t i = 0; i < library_->trajectories().size(); ++i) {
+-    if (data.path_penalty[i] < config_.point_per_path_threshold) {point_count += library_->trajectories()[i].samples.size();}
+-  }
+-  cloud.width = static_cast<uint32_t>(point_count); cloud.row_step = cloud.width * cloud.point_step;
+-  cloud.data.resize(static_cast<std::size_t>(cloud.row_step));
+-  std::size_t index = 0U;
+-  for (std::size_t i = 0; i < library_->trajectories().size(); ++i) {
+-    if (data.path_penalty[i] >= config_.point_per_path_threshold) {continue;}
+-    for (const auto & p : library_->trajectories()[i].samples) {
+-      uint8_t * dst = cloud.data.data() + index * cloud.point_step;
+-      setFloat(dst + 0, p.x); setFloat(dst + 4, p.y); setFloat(dst + 8, 0.0F);
+-      setFloat(dst + 12, static_cast<float>(i)); ++index;
+-    }
+-  }
+-  return cloud;
+-}
+-
+-DwaRunResult DwaPlanner::runDWA(int mode)
+-{
+-  const auto total_begin = std::chrono::steady_clock::now();
+-  DwaRunResult result; result.status = PlannerStatus::kRunning;
+-  if (!have_odom_ || !map_) {
+-    result.status = PlannerStatus::kIdleOrReached;
+-    result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
+-    return result;
+-  }
+-  result.map_points = map_->points.size();
+-  result.occupied_cells = map_->occupied_ids.size();
+-
+-  const auto goal_begin = std::chrono::steady_clock::now();
+-  // V3.0.14 consumes the global planner's independently published local goal.
+-  // After its continuity/timeout budget expires it stops planning rather than
+-  // silently replacing that input with a different internal lookahead point.
+-  if (config_.local_try && config_.strict_external_local_goal &&
+-    (!have_local_goal_ || !local_goal_fresh_))
+-  {
+-    have_local_goal_ = false;
+-    result.status = PlannerStatus::kIdleOrReached;
+-    result.goal_ms = elapsedMilliseconds(goal_begin, std::chrono::steady_clock::now());
+-    result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
+-    return result;
+-  }
+-  if (!(config_.local_try && have_local_goal_ && local_goal_fresh_)) {
+-    if (have_global_path_) {
+-      if (config_.use_dog_global_local_goal) {
+-        const Pose2D final_goal = have_final_goal_ ? final_goal_global_ :
+-          poseFromStamped(global_path_.poses.back());
+-        have_local_goal_ = dog_local_goal_selector_.select(
+-          odom_, final_goal, &local_goal_global_);
+-      } else {
+-        const double final_yaw = have_final_goal_ ? final_goal_global_.yaw : 0.0;
+-        pruneGlobalPlan(odom_.x, odom_.y);
+-        (void)calculateGlobalPoint(
+-          global_path_, odom_.x, odom_.y, odom_.yaw, final_yaw, 0.0);
+-      }
+-    }
+-  }
+-  if (!have_local_goal_) {
+-    result.status = PlannerStatus::kIdleOrReached;
+-    result.goal_ms = elapsedMilliseconds(goal_begin, std::chrono::steady_clock::now());
+-    result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
+-    return result;
+-  }
+-
+-  const Pose2D goal_base = globalToBase(local_goal_global_);
+-  result.local_goal_base = poseStampedBase(goal_base);
+-
+-  // The dog binary does not veto an intermediate /local_goal that happens to
+-  // lie on a dynamic obstacle.  Such an obstacle must reach the normal DWA
+-  // candidate rejection/scoring stages so a lateral trajectory can be chosen.
+-  // It checks the final task goal only when that goal is already close.
+-  if (have_final_goal_) {
+-    const Pose2D final_goal_base = globalToBase(final_goal_global_);
+-    if (shouldCheckFinalGoalObstacle(
+-        have_final_goal_, config_.look_ahead_distance, final_goal_base) &&
+-      judgeGoalInObstacle(final_goal_base.x, final_goal_base.y, 0.0))
+-    {
+-      result.goal_in_obstacle = true; result.status = PlannerStatus::kGoalInObstacle;
+-      result.goal_ms = elapsedMilliseconds(goal_begin, std::chrono::steady_clock::now());
+-      result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
+-      return result;
+-    }
+-  }
+-  result.goal_ms = elapsedMilliseconds(goal_begin, std::chrono::steady_clock::now());
+-
+-  const auto candidate_filter_begin = std::chrono::steady_clock::now();
+-  PathData * data = selectCurrentPathData(0.0);  // binary ignores the speed argument
+-  resetPathPenalties(data);
+-  const auto & trajectories = library_->trajectories();
+-  result.trajectory_count = trajectories.size();
+-  for (std::size_t i = 0; i < trajectories.size(); ++i) {
+-    if (!velocityFeasible(trajectories[i])) {
+-      data->path_penalty[i] = 100;
+-      ++result.speed_rejected;
+-    }
+-  }
+-  result.candidate_filter_ms = elapsedMilliseconds(candidate_filter_begin, std::chrono::steady_clock::now());
+-
+-  const auto path_penalty_begin = std::chrono::steady_clock::now();
+-  updatePathPenalty(data);
+-  result.path_penalty_ms = elapsedMilliseconds(path_penalty_begin, std::chrono::steady_clock::now());
+-
+-  const auto selection_begin = std::chrono::steady_clock::now();
+-  for (const int penalty : data->path_penalty) {
+-    if (penalty >= config_.point_per_path_threshold) {++result.penalty_rejected;}
+-  }
+-  judge_path_rejected_ = 0U;
+-  selected_path_ = pathScoreAndSelect(data, mode);
+-  result.judge_path_rejected = judge_path_rejected_;
+-  result.selection_ms = elapsedMilliseconds(selection_begin, std::chrono::steady_clock::now());
+-  if (selected_path_ < 0) {
+-    result.status = PlannerStatus::kNoFeasiblePath;
+-    const auto visualization_begin = std::chrono::steady_clock::now();
+-    result.free_paths = dataVisualization(*data);
+-    result.visualization_ms = elapsedMilliseconds(visualization_begin, std::chrono::steady_clock::now());
+-    result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
+-    return result;
+-  }
+-
+-  result.selected_path = selected_path_; result.score = selected_score_;
+-  const std::size_t selected = static_cast<std::size_t>(selected_path_);
+-  result.selected_collision_count = data->path_penalty[selected];
+-  result.selected_penalty_1 = data->path_penalty_1[selected];
+-  result.selected_penalty_2 = data->path_penalty_2[selected];
+-  result.selected_penalty_3 = data->path_penalty_3[selected];
+-  const auto command_begin = std::chrono::steady_clock::now();
+-  result.local_path = calculateVizPath(selected_path_);
+-  result.command = CmdCalculate(data, local_goal_global_.x, local_goal_global_.y,
+-    local_goal_global_.yaw, selected_path_, mode, &result);
+-  result.command_ms = elapsedMilliseconds(command_begin, std::chrono::steady_clock::now());
+-  result.success = result.status == PlannerStatus::kRunning || result.goal_reached;
+-  if (config_.publish_debug) {
+-    const auto visualization_begin = std::chrono::steady_clock::now();
+-    result.free_paths = dataVisualization(*data);
+-    result.visualization_ms = elapsedMilliseconds(visualization_begin, std::chrono::steady_clock::now());
+-  }
+-  result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
+-  return result;
+-}
+-
+-}  // namespace m20_local_planner_ros2
++#include "m20_local_planner_ros2_dog_v03/dwa_planner.hpp"
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <cstring>
++#include <limits>
++#include <queue>
++
++#include <sensor_msgs/msg/point_field.hpp>
++
++#include "m20_local_planner_ros2_dog_v03/binary_selection_policy.hpp"
++
++namespace m20_local_planner_ros2
++{
++namespace
++{
++void setFloat(uint8_t * dst, float value) {std::memcpy(dst, &value, sizeof(float));}
++
++double elapsedMilliseconds(
++  const std::chrono::steady_clock::time_point & begin,
++  const std::chrono::steady_clock::time_point & end)
++{
++  return std::chrono::duration<double, std::milli>(end - begin).count();
++}
++
++DogLocalGoalConfig dogLocalGoalConfig(const PlannerConfig & config)
++{
++  DogLocalGoalConfig dog;
++  dog.max_trajectory_range = config.dog_local_goal_max_trajectory_range;
++  dog.local_point_distance = config.dog_local_goal_local_point_distance;
++  dog.local_point_distance_v_max = config.dog_local_goal_local_point_distance_v_max;
++  dog.max_speed_x = config.dog_local_goal_max_speed_x;
++  dog.step_size = config.dog_local_goal_step_size;
++  dog.sharp_turn_angle_deg = config.dog_local_goal_sharp_turn_angle_deg;
++  dog.search_window = config.dog_local_goal_search_window;
++  return dog;
++}
++}
++
++DwaPlanner::DwaPlanner(const PlannerConfig & config, std::shared_ptr<const PathLibrary> library)
++: config_(config), library_(std::move(library)), dog_local_goal_selector_(dogLocalGoalConfig(config))
++{
++  const std::size_t n = library_->trajectories().size();
++  path_data_.path_penalty.resize(n, 0);
++  path_data_.path_penalty_1.resize(n, 0U);
++  path_data_.path_penalty_2.resize(n, 0U);
++  path_data_.path_penalty_3.resize(n, 0U);
++}
++
++void DwaPlanner::updateGoal(double x, double y, double yaw)
++{
++  final_goal_global_ = Pose2D{x, y, yaw};
++  have_final_goal_ = true;
++  have_explicit_final_goal_ = true;
++}
++
++void DwaPlanner::updateOdom(double x, double y, double yaw)
++{
++  odom_ = Pose2D{x, y, yaw}; have_odom_ = true;
++}
++
++void DwaPlanner::pathHandler(const nav_msgs::msg::Path * path)
++{
++  if (path == nullptr) {
++    have_global_path_ = false;
++    global_path_.poses.clear();
++    dog_local_goal_selector_.clear();
++    have_local_goal_ = false;
++    return;
++  }
++  const bool path_changed = !have_global_path_ || !sameGlobalPath(global_path_, *path);
++  global_path_ = *path; have_global_path_ = !global_path_.poses.empty();
++  if (!have_global_path_) {
++    dog_local_goal_selector_.clear();
++    have_local_goal_ = false;
++    return;
++  }
++
++  const Pose2D path_end = poseFromStamped(global_path_.poses.back());
++  const double endpoint_delta = std::hypot(
++    path_end.x - final_goal_global_.x, path_end.y - final_goal_global_.y);
++  // Preserve an explicit /goal_pose yaw when Nav2's path terminates at the same
++  // task goal.  A path to a genuinely different endpoint starts a new task and
++  // falls back to the path-end orientation.
++  const double endpoint_match_tolerance = std::max(0.05, config_.xy_tolerance);
++  if (!have_explicit_final_goal_ || !have_final_goal_ ||
++    endpoint_delta > endpoint_match_tolerance)
++  {
++    final_goal_global_ = path_end;
++    have_final_goal_ = true;
++    have_explicit_final_goal_ = false;
++  }
++  if (path_changed) {
++    resetDogLocalGoalPath();
++    have_local_goal_ = false;
++  }
++}
++
++bool DwaPlanner::sameGlobalPath(
++  const nav_msgs::msg::Path & lhs, const nav_msgs::msg::Path & rhs) const
++{
++  if (lhs.header.frame_id != rhs.header.frame_id) {return false;}
++  if (lhs.poses.size() != rhs.poses.size()) {return false;}
++  const double epsilon = std::max(0.0, config_.dog_local_goal_path_epsilon);
++  for (std::size_t i = 0U; i < lhs.poses.size(); ++i) {
++    const Pose2D a = poseFromStamped(lhs.poses[i]);
++    const Pose2D b = poseFromStamped(rhs.poses[i]);
++    if (std::abs(a.x - b.x) > epsilon || std::abs(a.y - b.y) > epsilon ||
++      std::abs(normalizeAngle(a.yaw - b.yaw)) > epsilon)
++    {
++      return false;
++    }
++  }
++  return true;
++}
++
++void DwaPlanner::resetDogLocalGoalPath()
++{
++  std::vector<Pose2D> ordered_path;
++  ordered_path.reserve(global_path_.poses.size());
++  for (const auto & pose : global_path_.poses) {
++    ordered_path.push_back(poseFromStamped(pose));
++  }
++  dog_local_goal_selector_.reset(ordered_path);
++}
++
++void DwaPlanner::updateLocalGoal(const geometry_msgs::msg::PoseStamped * goal)
++{
++  if (goal == nullptr) {have_local_goal_ = false; return;}
++  local_goal_global_ = poseFromStamped(*goal); have_local_goal_ = true;
++}
++
++void DwaPlanner::resetNavigation()
++{
++  final_goal_global_ = Pose2D{};
++  local_goal_global_ = Pose2D{};
++  have_final_goal_ = false;
++  have_explicit_final_goal_ = false;
++  have_local_goal_ = false;
++  local_goal_fresh_ = false;
++  global_path_ = nav_msgs::msg::Path{};
++  have_global_path_ = false;
++  dog_local_goal_selector_.clear();
++  selected_path_ = -1;
++  previous_selected_path_ = -1;
++  selected_score_ = 0.0;
++  judge_path_rejected_ = 0U;
++  resetPathPenalties(&path_data_);
++}
++
++void DwaPlanner::updateMap(std::shared_ptr<const GridMapSnapshot> snapshot) {map_ = std::move(snapshot);}
++
++Pose2D DwaPlanner::poseFromStamped(const geometry_msgs::msg::PoseStamped & pose)
++{
++  const auto & q = pose.pose.orientation;
++  const double sy = 2.0 * (q.w * q.z + q.x * q.y);
++  const double cy = 1.0 - 2.0 * (q.y * q.y + q.z * q.z);
++  return Pose2D{pose.pose.position.x, pose.pose.position.y, std::atan2(sy, cy)};
++}
++
++Pose2D DwaPlanner::globalToBase(const Pose2D & global) const
++{
++  const double dx = global.x - odom_.x;
++  const double dy = global.y - odom_.y;
++  const double c = std::cos(odom_.yaw), s = std::sin(odom_.yaw);
++  return Pose2D{c * dx + s * dy, -s * dx + c * dy, normalizeAngle(global.yaw - odom_.yaw)};
++}
++
++void DwaPlanner::resetPathPenalties(PathData * data) const
++{
++  std::fill(data->path_penalty.begin(), data->path_penalty.end(), 0);
++  std::fill(data->path_penalty_1.begin(), data->path_penalty_1.end(), 0U);
++  std::fill(data->path_penalty_2.begin(), data->path_penalty_2.end(), 0U);
++  std::fill(data->path_penalty_3.begin(), data->path_penalty_3.end(), 0U);
++}
++
++bool DwaPlanner::velocityFeasible(const Trajectory & trajectory) const
++{
++  const double vx = trajectory.velocity.x;
++  const double vy = trajectory.velocity.y;
++  const double wz = trajectory.velocity.yaw;
++  if (vx > config_.max_speed_x) {return false;}
++  if (std::abs(vx) > kVelocityZeroThreshold && std::abs(vx) < config_.planner_min_x) {return false;}
++  if (std::abs(vy) > kVelocityZeroThreshold && std::abs(vy) < config_.planner_min_y) {return false;}
++  if (std::abs(wz) > kVelocityZeroThreshold && std::abs(wz) < config_.planner_min_yaw) {return false;}
++  return true;
++}
++
++void DwaPlanner::updatePathPenalty(PathData * data)
++{
++  if (!map_) {return;}
++  const auto update_count = [&](const CorrespondenceTable & table, int grid_id) {
++      const int32_t * b = table.begin(static_cast<std::size_t>(grid_id));
++      const int32_t * e = table.end(static_cast<std::size_t>(grid_id));
++      if (!b || !e) {return;}
++      for (auto it = b; it != e; ++it) {
++        const int id = *it;
++        if (id >= 0 && static_cast<std::size_t>(id) < data->path_penalty.size()) {
++          ++data->path_penalty[static_cast<std::size_t>(id)];  // duplicates intentionally count
++        }
++      }
++    };
++  const auto update_flag = [](const CorrespondenceTable & table, int grid_id, std::vector<uint8_t> * flags) {
++      const int32_t * b = table.begin(static_cast<std::size_t>(grid_id));
++      const int32_t * e = table.end(static_cast<std::size_t>(grid_id));
++      if (!b || !e) {return;}
++      for (auto it = b; it != e; ++it) {
++        const int id = *it;
++        if (id >= 0 && static_cast<std::size_t>(id) < flags->size()) {
++          (*flags)[static_cast<std::size_t>(id)] = 1U;
++        }
++      }
++    };
++
++  for (const int grid_id : map_->occupied_ids) {
++    update_count(library_->collisionTable(), grid_id);
++    update_flag(library_->penalty1Table(), grid_id, &data->path_penalty_1);
++    update_flag(library_->penalty2Table(), grid_id, &data->path_penalty_2);
++    update_flag(library_->penalty3Table(), grid_id, &data->path_penalty_3);
++  }
++}
++
++bool DwaPlanner::judgePath(
++  int path_id, const std::vector<int> &, const std::vector<int> &) const
++{
++  if (!map_ || path_id < 0 || static_cast<std::size_t>(path_id) >= library_->trajectories().size()) {
++    return false;
++  }
++  const auto & trajectory = library_->trajectories()[static_cast<std::size_t>(path_id)];
++  const double half_l = config_.robot_length * 0.5;
++  const double half_w = config_.robot_width * 0.5;
++  int blocked = 0;
++  const double wz = trajectory.velocity.yaw;
++
++  for (std::size_t i = 0; i < trajectory.samples.size(); ++i) {
++    const auto & sample = trajectory.samples[i];
++    // Binary computes (i+1)*wz*0.1; path files are generated with the same horizon.
++    const double yaw = static_cast<double>(i + 1U) * wz * 0.1;
++    const double c = std::cos(yaw), s = std::sin(yaw);
++    for (const auto & obstacle : map_->points) {
++      const double dx = static_cast<double>(obstacle.x) - sample.x;
++      const double dy = static_cast<double>(obstacle.y) - sample.y;
++      if (dx * dx + dy * dy > 4.0) {continue;}  // recovered 2 m pre-check
++      const double longitudinal = dx * c + dy * s;
++      const double lateral = -dx * s + dy * c;
++      if (std::abs(longitudinal) <= half_l && std::abs(lateral) <= half_w) {
++        ++blocked;
++        if (blocked >= std::max(1, config_.block_number)) {return false;}
++      }
++    }
++  }
++  return true;
++}
++
++double DwaPlanner::pathScore(
++  const Trajectory & trajectory, std::size_t path_id, const PathData & data,
++  const Pose2D & goal_base) const
++{
++  // Bag-verified V3.0.14 formula: the direction term is the bearing from the
++  // robot origin to local_goal minus the candidate endpoint yaw.  Using the
++  // bearing from candidate endpoint to local_goal changes vy/wz selection.
++  const double dx = goal_base.x - config_.speed_ratio * trajectory.endpoint.x;
++  const double dy = goal_base.y - config_.speed_ratio * trajectory.endpoint.y;
++  const double distance = std::hypot(dx, dy);
++  const double residual_heading = normalizeAngle(
++    std::atan2(goal_base.y, goal_base.x) -
++    config_.speed_ratio_yaw * trajectory.endpoint.yaw);
++  const double forward_penalty = trajectory.velocity.x <= kVelocityZeroThreshold ? 1.0 : 0.0;
++  return config_.weight_goal * distance +
++    config_.weight_yaw * std::abs(residual_heading) +
++    config_.weight_obstacle_3 * data.path_penalty_3[path_id] +
++    config_.weight_obstacle_2 * data.path_penalty_2[path_id] +
++    config_.weight_obstacle_1 * data.path_penalty_1[path_id] +
++    config_.weight_speed_y * std::abs(trajectory.velocity.y) +
++    forward_penalty;
++}
++
++int DwaPlanner::pathScoreAndSelect(PathData * data, int)
++{
++  if (!have_odom_ || !have_local_goal_) {return -1;}
++  const Pose2D goal_base = globalToBase(local_goal_global_);
++  const std::size_t n = library_->trajectories().size();
++
++  // The binary performs the initial selection plus at most 100 re-selections.
++  for (int retry = 0; retry <= 100; ++retry) {
++    int best_id = -1;
++    double best_score = std::numeric_limits<double>::infinity();
++    for (std::size_t i = 0; i < n; ++i) {
++      if (data->path_penalty[i] >= config_.point_per_path_threshold) {continue;}
++      // V5.1: 正常路径跟踪阶段禁用大幅横移模板，避免直行时横向蟹行；
++      // 终点 0.6 m 内由 CmdCalculate 的微调分支负责横移(如第三点左移 0.5 m)。
++      if (std::abs(library_->trajectories()[i].velocity.y) > config_.max_lateral_speed_track + 1e-6) {continue;}
++      const double score = pathScore(library_->trajectories()[i], i, *data, goal_base);
++      if (score < best_score) {best_score = score; best_id = static_cast<int>(i);}
++    }
++    if (best_id < 0) {return -1;}
++
++    if (!config_.enable_path_hysteresis) {
++      if (judgePath(best_id)) {
++        selected_score_ = best_score;
++        previous_selected_path_ = best_id;
++        return best_id;
++      }
++    } else if (config_.strict_binary_path_hysteresis) {
++      // Experimental persistent interpretation of the comparison block found
++      // in V3.0.14.  The shipped dog binary resets its saved id/score at every
++      // pathScoreAndSelect() entry, so this branch is not active dog runtime
++      // behavior and remains disabled by default.
++      if (judgePath(best_id)) {
++        if (previous_selected_path_ >= 0 &&
++          static_cast<std::size_t>(previous_selected_path_) < n &&
++          shouldRestorePreviousPathBinary(
++            retry, best_id, best_score, previous_selected_path_, selected_score_))
++        {
++          return previous_selected_path_;
++        }
++        selected_score_ = best_score;
++        previous_selected_path_ = best_id;
++        return best_id;
++      }
++    } else {
++      // Safer optional behavior: rescore the old path against the current goal
++      // and map, then validate the final selection in this cycle.
++      if (previous_selected_path_ >= 0 &&
++        static_cast<std::size_t>(previous_selected_path_) < n &&
++        data->path_penalty[static_cast<std::size_t>(previous_selected_path_)] < config_.point_per_path_threshold)
++      {
++        const std::size_t pi = static_cast<std::size_t>(previous_selected_path_);
++        const double old_score = pathScore(library_->trajectories()[pi], pi, *data, goal_base);
++        if (old_score <= best_score + 0.3) {best_id = previous_selected_path_; best_score = old_score;}
++      }
++      if (judgePath(best_id)) {
++        selected_score_ = best_score;
++        previous_selected_path_ = best_id;
++        return best_id;
++      }
++    }
++    // Recovered retry behavior marks failed selected path with 10 then reselects.
++    ++judge_path_rejected_;
++    data->path_penalty[static_cast<std::size_t>(best_id)] = 10;
++  }
++  return -1;
++}
++
++bool DwaPlanner::judgeGoalInObstacle(double goal_x, double goal_y, double goal_z) const
++{
++  (void)goal_z;
++  if (!map_) {return false;}
++  const double r2 = config_.goal_in_obstacle_distance * config_.goal_in_obstacle_distance;
++  for (const auto & p : map_->points) {
++    if (static_cast<double>(p.z) > config_.goal_in_obstacle_z) {continue;}
++    const double dx = p.x - goal_x, dy = p.y - goal_y;
++    if (dx * dx + dy * dy <= r2) {return true;}
++  }
++  return false;
++}
++
++bool DwaPlanner::judgeRotate(double rotate_yaw) const
++{
++  if (!map_ || std::abs(rotate_yaw) < 1e-6) {return true;}
++  const double inflate = std::max(0.0, config_.rotate_detect_distance);
++  const double half_l = config_.robot_length * 0.5 + inflate;
++  const double half_w = config_.robot_width * 0.5 + inflate;
++  const double outer_radius = std::hypot(half_l, half_w);
++  const double step = std::copysign(0.05, rotate_yaw);
++  for (const auto & p : map_->points) {
++    if (std::hypot(p.x, p.y) > outer_radius) {continue;}
++    for (double yaw = 0.0;
++      (step > 0.0) ? yaw <= rotate_yaw : yaw >= rotate_yaw;
++      yaw += step)
++    {
++      const double c = std::cos(yaw), s = std::sin(yaw);
++      const double bx = p.x * c + p.y * s;
++      const double by = -p.x * s + p.y * c;
++      if (std::abs(bx) <= half_l && std::abs(by) <= half_w) {return false;}
++    }
++    const double c = std::cos(rotate_yaw), s = std::sin(rotate_yaw);
++    const double bx = p.x * c + p.y * s;
++    const double by = -p.x * s + p.y * c;
++    if (std::abs(bx) <= half_l && std::abs(by) <= half_w) {return false;}
++  }
++  return true;
++}
++
++bool DwaPlanner::curvature_check(
++  std::pair<double, double> p0, std::pair<double, double> p1,
++  std::pair<double, double> p2) const
++{
++  const double ax = p1.first - p0.first, ay = p1.second - p0.second;
++  const double bx = p2.first - p1.first, by = p2.second - p1.second;
++  const double la = std::hypot(ax, ay), lb = std::hypot(bx, by);
++  if (!std::isfinite(la) || !std::isfinite(lb) || la < 1e-6 || lb < 1e-6) {return false;}
++  const double cosine = clampValue((ax * bx + ay * by) / (la * lb), -1.0, 1.0);
++  const double angle = std::acos(cosine);
++  return angle > config_.sharp_turn_angle_deg * kPi / 180.0;
++}
++
++bool DwaPlanner::calculateGlobalPoint(
++  const nav_msgs::msg::Path & path, double robot_x, double robot_y, double robot_yaw,
++  double final_goal_yaw, double)
++{
++  if (path.poses.empty()) {return false;}
++  const double max_plan_length = config_.max_speed_x > config_.max_v_threshold ?
++    config_.local_point_distance_v_max : config_.local_point_distance;
++
++  // 参考 TEB transformGlobalPlan：从裁剪后的路径中找最近离散点。0.05m 内找到局部
++  // 极小值后距离重新增大即停止，避免回环或自交路径跳到错误的后续分支。
++  std::size_t closest = 0U;
++  double closest_distance_sq = std::numeric_limits<double>::infinity();
++  bool reached_local_minimum = false;
++  for (std::size_t i = 0U; i < path.poses.size(); ++i) {
++    const double dx = robot_x - path.poses[i].pose.position.x;
++    const double dy = robot_y - path.poses[i].pose.position.y;
++    const double distance_sq = dx * dx + dy * dy;
++    if (reached_local_minimum && distance_sq > closest_distance_sq) {break;}
++    if (distance_sq < closest_distance_sq) {
++      closest_distance_sq = distance_sq;
++      closest = i;
++      if (closest_distance_sq < 0.05 * 0.05) {reached_local_minimum = true;}
++    }
++  }
++
++  // 与 TEB 在 local costmap 中截取局部路径相同，这里使用 DWA 实际 body 栅格的有效半径。
++  const double grid_half_x = 0.5 * config_.grid_voxel_count_x * config_.grid_voxel_size;
++  const double grid_half_y = 0.5 * config_.grid_voxel_count_y * config_.grid_voxel_size;
++  const double local_map_radius = std::max(0.0, config_.global_plan_local_map_ratio) *
++    std::max(grid_half_x, grid_half_y);
++  if (local_map_radius <= 0.0 || closest_distance_sq > local_map_radius * local_map_radius) {
++    have_local_goal_ = false;
++    return false;
++  }
++
++  std::size_t selected = closest;
++  double plan_length = 0.0;
++  for (std::size_t i = closest; i < path.poses.size(); ++i) {
++    const double dx = robot_x - path.poses[i].pose.position.x;
++    const double dy = robot_y - path.poses[i].pose.position.y;
++    if (dx * dx + dy * dy > local_map_radius * local_map_radius) {break;}
++
++    if (i > closest) {
++      const auto & previous = path.poses[i - 1U].pose.position;
++      const auto & current = path.poses[i].pose.position;
++      const double segment_length = std::hypot(current.x - previous.x, current.y - previous.y);
++      if (max_plan_length > 0.0 && plan_length + segment_length > max_plan_length) {break;}
++      plan_length += segment_length;
++    }
++    selected = i;
++    if (config_.judge_turn && i > closest && i + 1U < path.poses.size()) {
++      const auto & a = path.poses[i - 1U].pose.position;
++      const auto & b = path.poses[i].pose.position;
++      const auto & c = path.poses[i + 1U].pose.position;
++      if (curvature_check({a.x, a.y}, {b.x, b.y}, {c.x, c.y})) {
++        break;
++      }
++    }
++  }
++
++  Pose2D goal;
++  goal.x = path.poses[selected].pose.position.x;
++  goal.y = path.poses[selected].pose.position.y;
++  if (selected + 1U < path.poses.size()) {
++    const auto & next = path.poses[selected + 1U].pose.position;
++    if (std::hypot(next.x - goal.x, next.y - goal.y) > 1e-6) {
++      goal.yaw = std::atan2(next.y - goal.y, next.x - goal.x);
++    } else {goal.yaw = final_goal_yaw;}
++  } else {goal.yaw = final_goal_yaw;}
++  (void)robot_yaw;
++  local_goal_global_ = goal; have_local_goal_ = true;
++  return true;
++}
++
++void DwaPlanner::pruneGlobalPlan(double robot_x, double robot_y)
++{
++  if (global_path_.poses.empty()) {return;}
++  const double threshold_sq = config_.global_plan_prune_distance * config_.global_plan_prune_distance;
++  for (std::size_t i = 0U; i < global_path_.poses.size(); ++i) {
++    const double dx = robot_x - global_path_.poses[i].pose.position.x;
++    const double dy = robot_y - global_path_.poses[i].pose.position.y;
++    if (dx * dx + dy * dy < threshold_sq) {
++      if (i > 0U) {
++        global_path_.poses.erase(global_path_.poses.begin(), global_path_.poses.begin() + i);
++      }
++      return;
++    }
++  }
++}
++
++PathData * DwaPlanner::selectCurrentPathData(double) {return &path_data_;}
++
++bool DwaPlanner::getLocalGoal(double & x, double & y, double & yaw) const
++{
++  if (!have_local_goal_) {return false;}
++  x = local_goal_global_.x; y = local_goal_global_.y; yaw = local_goal_global_.yaw; return true;
++}
++
++std::vector<std::vector<PointXYZ>> DwaPlanner::clusterObstacle(const std::vector<PointXYZ> & points) const
++{
++  // Symbol exists in the binary but no active call site was found in the recovered main DWA path.
++  // Keep a lightweight implementation for parity/debugging without changing runDWA behavior.
++  std::vector<std::vector<PointXYZ>> clusters;
++  if (points.empty()) {return clusters;}
++  const double threshold2 = 0.20 * 0.20;
++  std::vector<uint8_t> used(points.size(), 0U);
++  for (std::size_t i = 0; i < points.size(); ++i) {
++    if (used[i]) {continue;}
++    clusters.emplace_back();
++    std::queue<std::size_t> q; q.push(i); used[i] = 1U;
++    while (!q.empty()) {
++      const auto a = q.front(); q.pop(); clusters.back().push_back(points[a]);
++      for (std::size_t j = 0; j < points.size(); ++j) {
++        if (used[j]) {continue;}
++        const double dx = points[a].x - points[j].x, dy = points[a].y - points[j].y;
++        if (dx * dx + dy * dy <= threshold2) {used[j] = 1U; q.push(j);}
++      }
++    }
++  }
++  return clusters;
++}
++
++void DwaPlanner::cmdVelLimit(geometry_msgs::msg::Twist & cmd, int) const
++{
++  // Recovered binary behavior: this function clamps only maximum magnitudes.
++  // Minimum executable speeds are enforced in runDWA's trajectory pre-filter and
++  // explicitly inside the near-goal CmdCalculate branches. No acceleration smoothing here.
++  cmd.linear.x = clampValue(cmd.linear.x, -config_.max_speed_x, config_.max_speed_x);
++  cmd.linear.y = clampValue(cmd.linear.y, -config_.max_speed_y, config_.max_speed_y);
++  cmd.angular.z = clampValue(cmd.angular.z, -config_.max_theta, config_.max_theta);
++}
++
++geometry_msgs::msg::Twist DwaPlanner::CmdCalculate(
++  PathData *, double goal_x, double goal_y, double goal_yaw, int path_id, int mode,
++  DwaRunResult * result)
++{
++  geometry_msgs::msg::Twist cmd;
++  if (path_id < 0 || static_cast<std::size_t>(path_id) >= library_->trajectories().size()) {return cmd;}
++  const Pose2D goal_base = globalToBase(Pose2D{goal_x, goal_y, goal_yaw});
++  const double distance = std::hypot(goal_base.x, goal_base.y);
++
++  if (distance > config_.dwa_fine_tune_distance) {
++    // Recovered directly from the binary: far stage sends the selected template velocity.
++    const auto & v = library_->trajectories()[static_cast<std::size_t>(path_id)].velocity;
++    cmd.linear.x = v.x; cmd.linear.y = v.y; cmd.angular.z = v.yaw;
++  } else if (distance > config_.xy_tolerance) {
++    // Recovered fine-tune position branch:
++    //   vx = close_deceleration * goal_base.x
++    //   vy = close_deceleration * goal_base.y
++    //   wz = 0
++    // If both components are below dl_min_x/dl_min_y, the binary scales goal x/y
++    // with a gain beginning at 0.5 and increasing by 0.05 until either component
++    // reaches its corresponding direct-line minimum.
++    cmd.linear.x = config_.close_deceleration * goal_base.x;
++    cmd.linear.y = config_.close_deceleration * goal_base.y;
++    cmd.angular.z = 0.0;
++    if (std::abs(cmd.linear.x) < config_.direct_min_x &&
++      std::abs(cmd.linear.y) < config_.direct_min_y)
++    {
++      double gain = 0.5;
++      for (int i = 0; i < 100; ++i) {
++        gain += 0.05;  // recovered constant at binary .rodata 0xd4288
++        cmd.linear.x = goal_base.x * gain;
++        cmd.linear.y = goal_base.y * gain;
++        if (std::abs(cmd.linear.x) >= config_.direct_min_x ||
++          std::abs(cmd.linear.y) >= config_.direct_min_y) {break;}
++      }
++    }
++  } else {
++    // Position reached: zero translation, then align final yaw.
++    const double yaw_error = normalizeAngle(goal_base.yaw);
++    if (std::abs(yaw_error) <= config_.yaw_tolerance) {
++      if (result) {result->goal_reached = true; result->status = PlannerStatus::kIdleOrReached;}
++      return cmd;
++    }
++    double yaw_cmd = 0.0;
++    if (std::abs(yaw_error) < config_.direct_min_yaw) {
++      yaw_cmd = std::copysign(config_.direct_min_yaw, yaw_error);
++    } else {
++      yaw_cmd = config_.turn_yaw_kp * yaw_error;  // shipped value 1.5; binary multiplies by 1.5
++    }
++    if (!judgeRotate(yaw_cmd)) {
++      if (result) {result->rotation_blocked = true; result->status = PlannerStatus::kRotationUnsafe;}
++      return geometry_msgs::msg::Twist{};
++    }
++    cmd.angular.z = yaw_cmd;
++  }
++  cmdVelLimit(cmd, mode);
++  return cmd;
++}
++
++geometry_msgs::msg::PoseStamped DwaPlanner::poseStampedBase(const Pose2D & pose) const
++{
++  geometry_msgs::msg::PoseStamped out; out.header.stamp = cycle_stamp_; out.header.frame_id = config_.base_frame;
++  out.pose.position.x = pose.x; out.pose.position.y = pose.y;
++  out.pose.orientation.z = std::sin(pose.yaw * 0.5); out.pose.orientation.w = std::cos(pose.yaw * 0.5);
++  return out;
++}
++
++nav_msgs::msg::Path DwaPlanner::calculateVizPath(int path_id) const
++{
++  nav_msgs::msg::Path path; path.header.stamp = cycle_stamp_; path.header.frame_id = config_.base_frame;
++  if (path_id < 0 || static_cast<std::size_t>(path_id) >= library_->trajectories().size()) {return path;}
++  const auto & t = library_->trajectories()[static_cast<std::size_t>(path_id)];
++  for (const auto & sample : t.samples) {
++    geometry_msgs::msg::PoseStamped p; p.header = path.header; p.pose.position.x = sample.x;
++    p.pose.position.y = sample.y; p.pose.orientation.z = std::sin(sample.yaw * 0.5);
++    p.pose.orientation.w = std::cos(sample.yaw * 0.5); path.poses.push_back(p);
++  }
++  return path;
++}
++
++sensor_msgs::msg::PointCloud2 DwaPlanner::dataVisualization(const PathData & data) const
++{
++  sensor_msgs::msg::PointCloud2 cloud; cloud.header.stamp = cycle_stamp_; cloud.header.frame_id = config_.base_frame;
++  cloud.height = 1U; cloud.is_bigendian = false; cloud.is_dense = true;
++  cloud.fields.resize(4);
++  const char * names[4] = {"x", "y", "z", "intensity"};
++  for (int i = 0; i < 4; ++i) {
++    cloud.fields[static_cast<std::size_t>(i)].name = names[i];
++    cloud.fields[static_cast<std::size_t>(i)].offset = static_cast<uint32_t>(i * 4);
++    cloud.fields[static_cast<std::size_t>(i)].datatype = sensor_msgs::msg::PointField::FLOAT32;
++    cloud.fields[static_cast<std::size_t>(i)].count = 1U;
++  }
++  cloud.point_step = 16U;
++  std::size_t point_count = 0U;
++  for (std::size_t i = 0; i < library_->trajectories().size(); ++i) {
++    if (data.path_penalty[i] < config_.point_per_path_threshold) {point_count += library_->trajectories()[i].samples.size();}
++  }
++  cloud.width = static_cast<uint32_t>(point_count); cloud.row_step = cloud.width * cloud.point_step;
++  cloud.data.resize(static_cast<std::size_t>(cloud.row_step));
++  std::size_t index = 0U;
++  for (std::size_t i = 0; i < library_->trajectories().size(); ++i) {
++    if (data.path_penalty[i] >= config_.point_per_path_threshold) {continue;}
++    for (const auto & p : library_->trajectories()[i].samples) {
++      uint8_t * dst = cloud.data.data() + index * cloud.point_step;
++      setFloat(dst + 0, p.x); setFloat(dst + 4, p.y); setFloat(dst + 8, 0.0F);
++      setFloat(dst + 12, static_cast<float>(i)); ++index;
++    }
++  }
++  return cloud;
++}
++
++DwaRunResult DwaPlanner::runDWA(int mode)
++{
++  const auto total_begin = std::chrono::steady_clock::now();
++  DwaRunResult result; result.status = PlannerStatus::kRunning;
++  if (!have_odom_ || !map_) {
++    result.status = PlannerStatus::kIdleOrReached;
++    result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
++    return result;
++  }
++  result.map_points = map_->points.size();
++  result.occupied_cells = map_->occupied_ids.size();
++
++  const auto goal_begin = std::chrono::steady_clock::now();
++  // V3.0.14 consumes the global planner's independently published local goal.
++  // After its continuity/timeout budget expires it stops planning rather than
++  // silently replacing that input with a different internal lookahead point.
++  if (config_.local_try && config_.strict_external_local_goal &&
++    (!have_local_goal_ || !local_goal_fresh_))
++  {
++    have_local_goal_ = false;
++    result.status = PlannerStatus::kIdleOrReached;
++    result.goal_ms = elapsedMilliseconds(goal_begin, std::chrono::steady_clock::now());
++    result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
++    return result;
++  }
++  if (!(config_.local_try && have_local_goal_ && local_goal_fresh_)) {
++    if (have_global_path_) {
++      if (config_.use_dog_global_local_goal) {
++        const Pose2D final_goal = have_final_goal_ ? final_goal_global_ :
++          poseFromStamped(global_path_.poses.back());
++        have_local_goal_ = dog_local_goal_selector_.select(
++          odom_, final_goal, &local_goal_global_);
++      } else {
++        const double final_yaw = have_final_goal_ ? final_goal_global_.yaw : 0.0;
++        pruneGlobalPlan(odom_.x, odom_.y);
++        (void)calculateGlobalPoint(
++          global_path_, odom_.x, odom_.y, odom_.yaw, final_yaw, 0.0);
++      }
++    }
++  }
++  if (!have_local_goal_) {
++    result.status = PlannerStatus::kIdleOrReached;
++    result.goal_ms = elapsedMilliseconds(goal_begin, std::chrono::steady_clock::now());
++    result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
++    return result;
++  }
++
++  const Pose2D goal_base = globalToBase(local_goal_global_);
++  result.local_goal_base = poseStampedBase(goal_base);
++
++  // The dog binary does not veto an intermediate /local_goal that happens to
++  // lie on a dynamic obstacle.  Such an obstacle must reach the normal DWA
++  // candidate rejection/scoring stages so a lateral trajectory can be chosen.
++  // It checks the final task goal only when that goal is already close.
++  if (have_final_goal_) {
++    const Pose2D final_goal_base = globalToBase(final_goal_global_);
++    if (shouldCheckFinalGoalObstacle(
++        have_final_goal_, config_.look_ahead_distance, final_goal_base) &&
++      judgeGoalInObstacle(final_goal_base.x, final_goal_base.y, 0.0))
++    {
++      result.goal_in_obstacle = true; result.status = PlannerStatus::kGoalInObstacle;
++      result.goal_ms = elapsedMilliseconds(goal_begin, std::chrono::steady_clock::now());
++      result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
++      return result;
++    }
++  }
++  result.goal_ms = elapsedMilliseconds(goal_begin, std::chrono::steady_clock::now());
++
++  const auto candidate_filter_begin = std::chrono::steady_clock::now();
++  PathData * data = selectCurrentPathData(0.0);  // binary ignores the speed argument
++  resetPathPenalties(data);
++  const auto & trajectories = library_->trajectories();
++  result.trajectory_count = trajectories.size();
++  for (std::size_t i = 0; i < trajectories.size(); ++i) {
++    if (!velocityFeasible(trajectories[i])) {
++      data->path_penalty[i] = 100;
++      ++result.speed_rejected;
++    }
++  }
++  result.candidate_filter_ms = elapsedMilliseconds(candidate_filter_begin, std::chrono::steady_clock::now());
++
++  const auto path_penalty_begin = std::chrono::steady_clock::now();
++  updatePathPenalty(data);
++  result.path_penalty_ms = elapsedMilliseconds(path_penalty_begin, std::chrono::steady_clock::now());
++
++  const auto selection_begin = std::chrono::steady_clock::now();
++  for (const int penalty : data->path_penalty) {
++    if (penalty >= config_.point_per_path_threshold) {++result.penalty_rejected;}
++  }
++  judge_path_rejected_ = 0U;
++  selected_path_ = pathScoreAndSelect(data, mode);
++  result.judge_path_rejected = judge_path_rejected_;
++  result.selection_ms = elapsedMilliseconds(selection_begin, std::chrono::steady_clock::now());
++  if (selected_path_ < 0) {
++    result.status = PlannerStatus::kNoFeasiblePath;
++    const auto visualization_begin = std::chrono::steady_clock::now();
++    result.free_paths = dataVisualization(*data);
++    result.visualization_ms = elapsedMilliseconds(visualization_begin, std::chrono::steady_clock::now());
++    result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
++    return result;
++  }
++
++  result.selected_path = selected_path_; result.score = selected_score_;
++  const std::size_t selected = static_cast<std::size_t>(selected_path_);
++  result.selected_collision_count = data->path_penalty[selected];
++  result.selected_penalty_1 = data->path_penalty_1[selected];
++  result.selected_penalty_2 = data->path_penalty_2[selected];
++  result.selected_penalty_3 = data->path_penalty_3[selected];
++  const auto command_begin = std::chrono::steady_clock::now();
++  result.local_path = calculateVizPath(selected_path_);
++  result.command = CmdCalculate(data, local_goal_global_.x, local_goal_global_.y,
++    local_goal_global_.yaw, selected_path_, mode, &result);
++  result.command_ms = elapsedMilliseconds(command_begin, std::chrono::steady_clock::now());
++  result.success = result.status == PlannerStatus::kRunning || result.goal_reached;
++  if (config_.publish_debug) {
++    const auto visualization_begin = std::chrono::steady_clock::now();
++    result.free_paths = dataVisualization(*data);
++    result.visualization_ms = elapsedMilliseconds(visualization_begin, std::chrono::steady_clock::now());
++  }
++  result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
++  return result;
++}
++
++}  // namespace m20_local_planner_ros2
+diff -ruN m20pkg/src/local_planner_node.cpp m20pkg_v51_dev/src/local_planner_node.cpp
+--- m20pkg/src/local_planner_node.cpp	2026-09-22 15:48:11.000000000 +0800
++++ m20pkg_v51_dev/src/local_planner_node.cpp	2026-12-24 14:16:25.341095800 +0800
+@@ -1,386 +1,387 @@
+-#include "m20_local_planner_ros2_dog_v03/local_planner_node.hpp"
+-#include <algorithm>
+-#include <cctype>
+-#include <chrono>
+-#include <cmath>
+-#include <stdexcept>
+-#include <string>
+-#include <ament_index_cpp/get_package_share_directory.hpp>
+-namespace m20_local_planner_ros2
+-{
+-namespace
+-{
+-template<typename T> T dp(rclcpp::Node * n, const std::string & name, const T & v) {return n->declare_parameter<T>(name, v);}
+-std::chrono::nanoseconds period(double hz) {return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(1.0/std::max(0.1,hz)));}
+-}
+-
+-LocalPlannerNode::LocalPlannerNode(const rclcpp::NodeOptions & options)
+-: Node("m20_dog_local_planner_v04", options), config_(loadConfig())
+-{
+-  library_ = std::make_shared<PathLibrary>(); std::string err;
+-  if (!library_->load(config_.path_folder, config_.path_count, config_.path_sample_count,
+-      config_.grid_voxel_count_x * config_.grid_voxel_count_y, &err)) {throw std::runtime_error(err);}
+-  grid_ = std::make_unique<PointCloudGrid>(config_);
+-  debug_grid_ = std::make_unique<GridMap2D>();
+-  dwa_ = std::make_unique<DwaPlanner>(config_, library_);
+-  line_ = std::make_unique<LinePlanner>(config_, *dwa_);
+-
+-  const auto odom_t = dp<std::string>(this,"odom_topic","/ODOM");
+-  const auto cloud_t = dp<std::string>(this,"cloud_topic","/NAV_POINTS");
+-  const auto path_t = dp<std::string>(this,"global_path_topic","/path_Astar");
+-  const auto local_t = dp<std::string>(this,"local_goal_topic","/local_goal");
+-  const auto goal_t = dp<std::string>(this,"goal_topic","/goal_pose");
+-  const auto internal_goal_t = dp<std::string>(
+-    this, "navigation_goal_topic", "/m20/navigation_goal");
+-  const auto cancel_t = dp<std::string>(this, "navigation_cancel_topic", "/m20/navigation_cancel");
+-  const auto action_name = dp<std::string>(this, "navigation_action_name", "/navigate_to_pose");
+-  const auto motion_t = dp<std::string>(this,"motion_info_topic","/MOTION_INFO");
+-  const auto cmd_t = dp<std::string>(this,"command_topic","/NAV_CMD");
+-  const auto nav_cmd_t = dp<std::string>(this,"nav_cmd_topic","/NAV_CMD");
+-  auto command_output_mode = dp<std::string>(this,"command_output_mode","cmd_vel");
+-  std::transform(command_output_mode.begin(), command_output_mode.end(),
+-    command_output_mode.begin(), [](unsigned char c) {return static_cast<char>(std::tolower(c));});
+-
+-  odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(odom_t, rclcpp::SensorDataQoS(), std::bind(&LocalPlannerNode::odometryHandler,this,std::placeholders::_1));
+-  cloud_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(cloud_t, rclcpp::SensorDataQoS(), std::bind(&LocalPlannerNode::laserCloudHandler,this,std::placeholders::_1));
+-  path_sub_ = create_subscription<nav_msgs::msg::Path>(path_t, rclcpp::QoS(5).reliable(), std::bind(&LocalPlannerNode::globalPathHandler,this,std::placeholders::_1));
+-  local_goal_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(local_t, rclcpp::QoS(5).reliable(), std::bind(&LocalPlannerNode::localGoalHandler,this,std::placeholders::_1));
+-  goal_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(goal_t, rclcpp::QoS(5).reliable(), std::bind(&LocalPlannerNode::goalHandler,this,std::placeholders::_1));
+-  motion_odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
+-    motion_t, rclcpp::SensorDataQoS(),
+-    std::bind(&LocalPlannerNode::motionOdomHandler, this, std::placeholders::_1));
+-  if (command_output_mode == "cmd_vel") {
+-    cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>(cmd_t, 10);
+-  } else if (command_output_mode == "nav_cmd") {
+-#ifdef M20_DOG_V04_HAS_DRDDS
+-    nav_cmd_pub_ = create_publisher<drdds::msg::NavCmd>(nav_cmd_t, 10);
+-    publish_nav_cmd_ = true;
+-#else
+-    throw std::runtime_error(
+-            "command_output_mode=nav_cmd 需要狗上 drdds 接口；当前构建环境未找到 drdds。");
+-#endif
+-  } else {
+-    throw std::runtime_error(
+-            "command_output_mode 仅支持 cmd_vel 或 nav_cmd，当前值: " + command_output_mode);
+-  }
+-  status_pub_ = create_publisher<std_msgs::msg::Int32>("/PLANNER_STATUS",10); warning_pub_ = create_publisher<std_msgs::msg::Int32>("/PLANNER_WARNING",10);
+-  internal_goal_pub_ = create_publisher<geometry_msgs::msg::PoseStamped>(internal_goal_t, 10);
+-  cancel_pub_ = create_publisher<geometry_msgs::msg::PoseStamped>(cancel_t, 10);
+-  local_path_pub_ = create_publisher<nav_msgs::msg::Path>("/local_path",2); track_path_pub_ = create_publisher<nav_msgs::msg::Path>("/track_path_baselink",2);
+-  free_paths_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("/free_paths",2); local_goal_base_pub_ = create_publisher<geometry_msgs::msg::PoseStamped>("/local_goal_baselink",2);
+-  lookahead_point_pub_ = create_publisher<geometry_msgs::msg::PoseStamped>(
+-    config_.lookahead_point_topic, 2);
+-  mode_pub_ = create_publisher<std_msgs::msg::Bool>("/planner_mode",2);
+-  if (config_.publish_occupancy_grid) {
+-    occupancy_grid_pub_ = create_publisher<nav_msgs::msg::OccupancyGrid>(
+-      config_.occupancy_grid_topic, 2);
+-  }
+-  RCLCPP_INFO(
+-    get_logger(), "速度输出模式: %s", publish_nav_cmd_ ? "nav_cmd (/NAV_CMD)" : "cmd_vel");
+-
+-  navigation_action_server_ = rclcpp_action::create_server<NavigateToPose>(
+-    this, action_name,
+-    std::bind(&LocalPlannerNode::handleNavigationGoal, this,
+-      std::placeholders::_1, std::placeholders::_2),
+-    std::bind(&LocalPlannerNode::handleNavigationCancel, this, std::placeholders::_1),
+-    std::bind(&LocalPlannerNode::handleNavigationAccepted, this, std::placeholders::_1));
+-  navigation_action_client_ = rclcpp_action::create_client<NavigateToPose>(this, action_name);
+-
+-  cancel_srv_ = create_service<std_srvs::srv::Trigger>(
+-    "/CANCEL_NAV_PLANNER",
+-    [this](
+-      const std::shared_ptr<std_srvs::srv::Trigger::Request>,
+-      std::shared_ptr<std_srvs::srv::Trigger::Response> response)
+-    {
+-      bool have_active_goal = false;
+-      {
+-        std::lock_guard<std::mutex> lock(mutex_);
+-        have_active_goal = current_goal_handle_ && current_goal_handle_->is_active();
+-      }
+-      if (!have_active_goal) {
+-        response->success = true;
+-        response->message = "no active navigation goal";
+-        return;
+-      }
+-      if (!navigation_action_client_->action_server_is_ready()) {
+-        response->success = false;
+-        response->message = "navigation action server is not ready";
+-        return;
+-      }
+-      navigation_action_client_->async_cancel_all_goals();
+-      response->success = true;
+-      response->message = "cancel request accepted";
+-    });
+-  mode_srv_ = create_service<std_srvs::srv::SetBool>(
+-    "/set_direct_line_mode",
+-    [this](
+-      const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
+-      std::shared_ptr<std_srvs::srv::SetBool::Response> response)
+-    {
+-      std::lock_guard<std::mutex> lock(mutex_);
+-      config_.direct_line_mode = request->data;
+-      line_->resetVelocity();
+-      response->success = true;
+-      response->message = request->data ? "direct line" : "DWA";
+-    });
+-
+-  planner_timer_ = create_wall_timer(period(config_.planner_frequency), std::bind(&LocalPlannerNode::PlannerLoop,this));
+-  monitor_timer_ = create_wall_timer(period(config_.monitor_loop_frequency), std::bind(&LocalPlannerNode::MonitorLoop,this));
+-  action_timer_ = create_wall_timer(
+-    std::chrono::milliseconds(100), std::bind(&LocalPlannerNode::actionLoop, this));
+-}
+-
+-PlannerConfig LocalPlannerNode::loadConfig()
+-{
+-  PlannerConfig c;
+-#define D(NAME,MEMBER) c.MEMBER=dp(this,NAME,c.MEMBER)
+-  D("lookAheadDis",look_ahead_distance); D("maxSpeedX",max_speed_x); D("maxSpeedY",max_speed_y); D("maxTheta",max_theta);
+-  D("barking_deceleration",braking_deceleration); D("stop_distance",stop_distance); D("max_v_threshold",max_v_threshold);
+-  D("robotLength",robot_length); D("robotWidth",robot_width); D("sensorOffsetX",sensor_offset_x); D("sensorOffsetY",sensor_offset_y);
+-  D("obstacleHeightThre",obstacle_height_threshold); D("goal_in_ob_dis",goal_in_obstacle_distance); D("goal_in_ob_z",goal_in_obstacle_z); D("pointPerPathThre",point_per_path_threshold);
+-  D("grid_size_",grid_size); D("grid_occu_num_",grid_occupancy_count); D("grid_z_min",grid_z_min); D("grid_z_max",grid_z_max); D("enable_cloud_stacking",enable_cloud_stacking); D("cloud_stack_size",cloud_stack_size);
+-  D("enable_cloud_filter",enable_cloud_filter); D("cloud_filter_z_min",cloud_filter_z_min); D("cloud_filter_z_max",cloud_filter_z_max);
+-  D("cloud_filter_outer_min_x",cloud_filter_outer_min_x); D("cloud_filter_outer_max_x",cloud_filter_outer_max_x);
+-  D("cloud_filter_outer_min_y",cloud_filter_outer_min_y); D("cloud_filter_outer_max_y",cloud_filter_outer_max_y);
+-  D("cloud_filter_body_min_x",cloud_filter_body_min_x); D("cloud_filter_body_max_x",cloud_filter_body_max_x);
+-  D("cloud_filter_body_min_y",cloud_filter_body_min_y); D("cloud_filter_body_max_y",cloud_filter_body_max_y);
+-  D("directLine_mode",direct_line_mode); D("judge_close",judge_close); D("change_close",change_close); D("backward_mode",backward_mode); D("judge_turn",judge_turn);
+-  D("xy_tolerance",xy_tolerance); D("yaw_tolerance",yaw_tolerance); D("block_number",block_number); D("dwa_fine_tune_distance",dwa_fine_tune_distance);
+-  D("weight_goal",weight_goal); D("weight_yaw",weight_yaw); D("weight_spdy",weight_speed_y); D("weight_ob1",weight_obstacle_1); D("weight_ob2",weight_obstacle_2); D("weight_ob3",weight_obstacle_3);
+-  D("local_point_dis",local_point_distance); D("local_point_dis_v_max",local_point_distance_v_max); D("local_try",local_try); D("strict_external_local_goal",strict_external_local_goal);
+-  D("dog_local_goal_max_trajectory_range",dog_local_goal_max_trajectory_range);
+-  D("dog_local_goal_local_point_dis",dog_local_goal_local_point_distance);
+-  D("dog_local_goal_local_point_dis_v_max",dog_local_goal_local_point_distance_v_max);
+-  D("dog_local_goal_max_speed_x",dog_local_goal_max_speed_x);
+-  D("dog_local_goal_step_size",dog_local_goal_step_size);
+-  D("dog_local_goal_sharp_turn_angle",dog_local_goal_sharp_turn_angle_deg);
+-  D("dog_local_goal_search_window",dog_local_goal_search_window);
+-  D("dog_local_goal_path_epsilon",dog_local_goal_path_epsilon);
+-  D("global_plan_prune_distance",global_plan_prune_distance); D("global_plan_local_map_ratio",global_plan_local_map_ratio);
+-  D("path_num",path_count); D("path_sample_num",path_sample_count); D("grid_voxel_size",grid_voxel_size); D("grid_voxel_offset_x",grid_voxel_offset_x); D("grid_voxel_offset_y",grid_voxel_offset_y); D("grid_voxel_num_x",grid_voxel_count_x); D("grid_voxel_num_y",grid_voxel_count_y);
+-  D("turn_yaw_kp",turn_yaw_kp); D("angleThreshold",angle_threshold_deg); D("sumAngleThreshold",sum_angle_threshold_deg); D("minSegmentLength",min_segment_length); D("trackDis",track_distance); D("speed_ratio",speed_ratio); D("speed_ratio_yaw",speed_ratio_yaw);
+-  D("dl_min_yaw",direct_min_yaw); D("dl_min_x",direct_min_x); D("dl_min_y",direct_min_y); D("pl_min_yaw",planner_min_yaw); D("pl_min_x",planner_min_x); D("pl_min_y",planner_min_y); D("dl_line_yaw_min",direct_line_yaw_min);
+-  D("close_deceleration",close_deceleration); D("proximity_distance",proximity_distance); D("warning_threshold",warning_threshold); D("vel_acc_threshold",velocity_acceleration_threshold); D("x_acc_increment",x_acc_increment);
+-  D("count_num",count_num); D("only_rotate_yaw",only_rotate_yaw); D("adjust_yaw_min_",adjust_yaw_min_deg); D("rotate_detect_dis",rotate_detect_distance); D("turn_approach_threshold",turn_approach_threshold); D("monitor_loop_frequency",monitor_loop_frequency); D("planner_frequency",planner_frequency); D("sharp_turn_angle",sharp_turn_angle_deg);
+-  D("strict_binary_path_hysteresis",strict_binary_path_hysteresis);
+-  D("enable_path_hysteresis",enable_path_hysteresis);
+-#undef D
+-  c.base_frame=dp<std::string>(this,"base_frame",c.base_frame); c.global_frame=dp<std::string>(this,"global_frame",c.global_frame);
+-  c.publish_debug=dp(this,"publish_debug",c.publish_debug);
+-  c.performance_log=dp(this,"performance_log",c.performance_log);
+-  c.performance_log_interval_ms=dp(this,"performance_log_interval_ms",c.performance_log_interval_ms);
+-  c.use_dog_global_local_goal=dp(this,"use_dog_global_local_goal",c.use_dog_global_local_goal);
+-  c.publish_occupancy_grid=dp(this,"publish_occupancy_grid",c.publish_occupancy_grid);
+-  c.occupancy_grid_topic=dp<std::string>(this,"occupancy_grid_topic",c.occupancy_grid_topic);
+-  c.lookahead_point_topic=dp<std::string>(this,"lookahead_point_topic",c.lookahead_point_topic);
+-  c.local_goal_timeout=dp(this,"local_goal_timeout",c.local_goal_timeout); c.enforce_cloud_frame=dp(this,"enforce_cloud_frame",c.enforce_cloud_frame);
+-  c.motion_feedback_timeout=dp(this,"motion_feedback_timeout",c.motion_feedback_timeout);
+-  c.motion_stall_command_linear_threshold=dp(this,"motion_stall_command_linear_threshold",c.motion_stall_command_linear_threshold);
+-  c.motion_stall_command_yaw_threshold=dp(this,"motion_stall_command_yaw_threshold",c.motion_stall_command_yaw_threshold);
+-  c.motion_stall_actual_linear_threshold=dp(this,"motion_stall_actual_linear_threshold",c.motion_stall_actual_linear_threshold);
+-  c.motion_stall_actual_yaw_threshold=dp(this,"motion_stall_actual_yaw_threshold",c.motion_stall_actual_yaw_threshold);
+-  c.motion_stall_duration=dp(this,"motion_stall_duration",c.motion_stall_duration);
+-  const std::string def =
+-    ament_index_cpp::get_package_share_directory("m20_navigation_dog_fidelity_v04") +
+-    "/paths/first";
+-  c.path_folder = dp<std::string>(this, "path_folder", def);
+-  return c;
+-}
+-
+-Pose2D LocalPlannerNode::pose2D(const geometry_msgs::msg::Pose & p)
+-{
+-  const auto & q=p.orientation; return Pose2D{p.position.x,p.position.y,std::atan2(2*(q.w*q.z+q.x*q.y),1-2*(q.y*q.y+q.z*q.z))};
+-}
+-Pose2D LocalPlannerNode::globalToBase(const Pose2D & g) const
+-{
+-  const double dx=g.x-robot_pose_.x,dy=g.y-robot_pose_.y,c=std::cos(robot_pose_.yaw),s=std::sin(robot_pose_.yaw);
+-  return Pose2D{c*dx+s*dy,-s*dx+c*dy,normalizeAngle(g.yaw-robot_pose_.yaw)};
+-}
+-void LocalPlannerNode::odometryHandler(nav_msgs::msg::Odometry::SharedPtr msg)
+-{
+-  std::lock_guard<std::mutex> l(mutex_); Pose2D raw=pose2D(msg->pose.pose); const double c=std::cos(raw.yaw),s=std::sin(raw.yaw);
+-  robot_pose_.x=raw.x-c*config_.sensor_offset_x+s*config_.sensor_offset_y; robot_pose_.y=raw.y-s*config_.sensor_offset_x-c*config_.sensor_offset_y; robot_pose_.yaw=raw.yaw;
+-  have_odom_=true; dwa_->updateOdom(robot_pose_.x,robot_pose_.y,robot_pose_.yaw);
+-  // Deliberately ignore msg->twist: recovered binary uses ODOM pose only.
+-}
+-void LocalPlannerNode::laserCloudHandler(sensor_msgs::msg::PointCloud2::SharedPtr msg)
+-{
+-  const auto total_begin = std::chrono::steady_clock::now();
+-  if (config_.enforce_cloud_frame && !msg->header.frame_id.empty() && msg->header.frame_id != config_.base_frame) {RCLCPP_WARN_THROTTLE(get_logger(),*get_clock(),2000,"Reject cloud frame '%s'; expected '%s'",msg->header.frame_id.c_str(),config_.base_frame.c_str()); return;}
+-  PointCloudFilterStats stats;
+-  std::string err; if (!grid_->update(*msg,&err,&stats)) {RCLCPP_WARN_THROTTLE(get_logger(),*get_clock(),2000,"cloud: %s",err.c_str());return;}
+-  const auto snapshot = grid_->snapshot();
+-  const auto grid_ready = std::chrono::steady_clock::now();
+-  if (config_.publish_occupancy_grid && occupancy_grid_pub_ && snapshot) {
+-    debug_grid_->update(*snapshot);
+-    publishOccupancyGrid(*debug_grid_);
+-  }
+-  const auto callback_end = std::chrono::steady_clock::now();
+-  if (config_.performance_log) {
+-    const auto interval = std::chrono::milliseconds(std::max(1, config_.performance_log_interval_ms));
+-    if (last_cloud_performance_log_.time_since_epoch().count() == 0 || callback_end - last_cloud_performance_log_ >= interval) {
+-      RCLCPP_INFO(get_logger(),
+-        "[性能][栅格] 输入=%zu 接受=%zu 地图点=%zu 占据投影=%zu 更新=%.3fms 调试栅格/发布=%.3fms 总计=%.3fms",
+-        stats.input_points, stats.accepted_points, snapshot ? snapshot->points.size() : 0U,
+-        snapshot ? snapshot->occupied_ids.size() : 0U,
+-        std::chrono::duration<double, std::milli>(grid_ready - total_begin).count(),
+-        std::chrono::duration<double, std::milli>(callback_end - grid_ready).count(),
+-        std::chrono::duration<double, std::milli>(callback_end - total_begin).count());
+-      last_cloud_performance_log_ = callback_end;
+-    }
+-  }
+-  std::lock_guard<std::mutex> l(mutex_); have_cloud_=true; dwa_->updateMap(snapshot);
+-}
+-void LocalPlannerNode::globalPathHandler(nav_msgs::msg::Path::SharedPtr msg)
+-{
+-  std::lock_guard<std::mutex> lock(mutex_);
+-  if (!active_ || !sameStamp(msg->header.stamp, current_action_goal_.header.stamp)) {
+-    return;
+-  }
+-  if (msg->poses.empty()) {
+-    dwa_->pathHandler(nullptr);
+-    return;
+-  }
+-  dwa_->pathHandler(msg.get());
+-}
+-void LocalPlannerNode::localGoalHandler(geometry_msgs::msg::PoseStamped::SharedPtr msg)
+-{
+-  std::lock_guard<std::mutex> lock(mutex_);
+-  if (!active_ || !sameStamp(msg->header.stamp, current_action_goal_.header.stamp)) {
+-    return;
+-  }
+-  dwa_->updateLocalGoal(msg.get());
+-  local_goal_rx_ = now();
+-}
+-void LocalPlannerNode::goalHandler(geometry_msgs::msg::PoseStamped::SharedPtr msg)
+-{
+-  if (!navigation_action_client_->action_server_is_ready()) {
+-    RCLCPP_ERROR(get_logger(), "收到 /goal_pose，但 /navigate_to_pose Action Server 尚未就绪");
+-    return;
+-  }
+-  NavigateToPose::Goal action_goal;
+-  action_goal.pose = *msg;
+-  if (action_goal.pose.header.frame_id.empty()) {
+-    action_goal.pose.header.frame_id = config_.global_frame;
+-  }
+-  action_goal.pose.header.stamp = now();
+-  navigation_action_client_->async_send_goal(action_goal);
+-}
+-void LocalPlannerNode::motionOdomHandler(nav_msgs::msg::Odometry::SharedPtr msg)
+-{
+-  std::lock_guard<std::mutex> l(mutex_);
+-  // /odom_fangzhen 是 nav_msgs/Odometry；twist 的 child-frame 速度用于比对 cmd_vel 与实际运动。
+-  motion_velocity_ = {
+-    msg->twist.twist.linear.x, msg->twist.twist.linear.y, msg->twist.twist.angular.z};
+-  motion_odom_rx_ = now();
+-  have_motion_odom_ = true;
+-}
+-
+-void LocalPlannerNode::publishStop(int status)
+-{
+-  previous_command_=geometry_msgs::msg::Twist{}; publishCommand(previous_command_); std_msgs::msg::Int32 s;s.data=status;status_pub_->publish(s);
+-}
+-
+-void LocalPlannerNode::publishCommand(const geometry_msgs::msg::Twist & command)
+-{
+-#ifdef M20_DOG_V04_HAS_DRDDS
+-  if (publish_nav_cmd_) {
+-    drdds::msg::NavCmd nav_cmd;
+-    // 狗上 drdds 的 NavCmd 使用公开 data 字段，不是 data() 访问器。
+-    auto & data = nav_cmd.data;
+-    data.x_vel = static_cast<float>(command.linear.x);
+-    data.y_vel = static_cast<float>(command.linear.y);
+-    data.yaw_vel = static_cast<float>(command.angular.z);
+-    nav_cmd_pub_->publish(nav_cmd);
+-    return;
+-  }
+-#endif
+-  if (cmd_pub_) {cmd_pub_->publish(command);}
+-}
+-
+-void LocalPlannerNode::publishOccupancyGrid(const GridMap2D & grid)
+-{
+-  nav_msgs::msg::OccupancyGrid message;
+-  message.header.stamp = now();
+-  message.header.frame_id = config_.base_frame;
+-  message.info.resolution = static_cast<float>(grid.resolution());
+-  message.info.width = static_cast<uint32_t>(grid.countX());
+-  message.info.height = static_cast<uint32_t>(grid.countY());
+-  message.info.origin.position.x = grid.offsetX();
+-  message.info.origin.position.y = grid.offsetY();
+-  message.info.origin.orientation.w = 1.0;
+-  message.data.assign(
+-    static_cast<std::size_t>(grid.countX() * grid.countY()), static_cast<int8_t>(0));
+-  for (int ix = 0; ix < grid.countX(); ++ix) {
+-    for (int iy = 0; iy < grid.countY(); ++iy) {
+-      const std::size_t destination = static_cast<std::size_t>(iy * grid.countX() + ix);
+-      message.data[destination] = grid.occupied(ix, iy) ? 100 : 0;
+-    }
+-  }
+-  occupancy_grid_pub_->publish(message);
+-}
+-
+-void LocalPlannerNode::reportMotionStall(
+-  const geometry_msgs::msg::Twist &, int)
+-{
+-  // 保留调用接口，关闭点云和运动诊断日志。
+-}
+-
+-void LocalPlannerNode::PlannerLoop()
+-{
+-  std::lock_guard<std::mutex> l(mutex_); if(!active_||!have_odom_||!have_cloud_){return;}
+-  std_msgs::msg::Bool m;m.data=config_.direct_line_mode;mode_pub_->publish(m);
+-  if(config_.direct_line_mode && have_direct_goal_){
+-    const Pose2D g=globalToBase(pose2D(direct_goal_.pose)); const auto snap=grid_->snapshot(); if(!snap){return;}
+-    const auto r=line_->runLine(g,*snap,previous_command_,now()); previous_command_=r.command;publishCommand(r.command);track_path_pub_->publish(r.track_path);
+-    std_msgs::msg::Int32 s;s.data=r.goal_reached?PlannerStatus::kIdleOrReached:(r.blocked?PlannerStatus::kObstacleBlocked:PlannerStatus::kRunning);status_pub_->publish(s); reportMotionStall(r.command,s.data); if(r.goal_reached){markGoalSucceededLocked();} return;
+-  }
+-  const bool fresh=local_goal_rx_.nanoseconds()!=0 && (now()-local_goal_rx_).seconds()<=config_.local_goal_timeout; dwa_->setLocalGoalFresh(fresh);dwa_->setCycleStamp(now());
+-  auto r=dwa_->runDWA(0); previous_command_=r.command;publishCommand(r.command); std_msgs::msg::Int32 s;s.data=r.status;status_pub_->publish(s); reportMotionStall(r.command, r.status);
+-  if (config_.performance_log) {
+-    const auto log_now = std::chrono::steady_clock::now();
+-    const auto interval = std::chrono::milliseconds(std::max(1, config_.performance_log_interval_ms));
+-    if (last_dwa_performance_log_.time_since_epoch().count() == 0 || log_now - last_dwa_performance_log_ >= interval) {
+-      RCLCPP_INFO(get_logger(),
+-        "[性能][DWA] 总=%.3fms 目标=%.3fms 候选=%.3fms 罚分=%.3fms 选轨/精检=%.3fms 指令=%.3fms 可视化=%.3fms 地图点=%zu 占据=%zu 路径=%zu 重试=%zu",
+-        r.total_ms, r.goal_ms, r.candidate_filter_ms, r.path_penalty_ms,
+-        r.selection_ms, r.command_ms, r.visualization_ms, r.map_points,
+-        r.occupied_cells, r.trajectory_count, r.judge_path_rejected);
+-      last_dwa_performance_log_ = log_now;
+-    }
+-  }
+-  if (r.local_path.poses.size()) {
+-    local_path_pub_->publish(r.local_path);
+-  }
+-  if (config_.publish_debug && r.free_paths.width) {
+-    free_paths_pub_->publish(r.free_paths);
+-  }
+-  local_goal_base_pub_->publish(r.local_goal_base);
+-  double lookahead_x = 0.0, lookahead_y = 0.0, lookahead_yaw = 0.0;
+-  if (dwa_->getLocalGoal(lookahead_x, lookahead_y, lookahead_yaw)) {
+-    geometry_msgs::msg::PoseStamped lookahead;
+-    lookahead.header.stamp = now();
+-    lookahead.header.frame_id = config_.global_frame;
+-    lookahead.pose.position.x = lookahead_x;
+-    lookahead.pose.position.y = lookahead_y;
+-    lookahead.pose.orientation.z = std::sin(lookahead_yaw * 0.5);
+-    lookahead.pose.orientation.w = std::cos(lookahead_yaw * 0.5);
+-    lookahead_point_pub_->publish(lookahead);
+-  }
+-  if(r.goal_reached){markGoalSucceededLocked();}
+-}
+-void LocalPlannerNode::MonitorLoop()
+-{
+-  std::lock_guard<std::mutex> l(mutex_);
+-  if (
+-    previous_command_.linear.x == 0.0 && previous_command_.linear.y == 0.0 &&
+-    previous_command_.angular.z == 0.0)
+-  {
+-    return;
+-  }
+-  RCLCPP_INFO_THROTTLE(get_logger(),*get_clock(),1000,
+-    "pose[%.3f %.3f %.3f] cmd[%.3f %.3f %.3f]",
+-    robot_pose_.x,robot_pose_.y,robot_pose_.yaw,
+-    previous_command_.linear.x,previous_command_.linear.y,previous_command_.angular.z);
+-}
+-}  // namespace m20_local_planner_ros2
++#include "m20_local_planner_ros2_dog_v03/local_planner_node.hpp"
++#include <algorithm>
++#include <cctype>
++#include <chrono>
++#include <cmath>
++#include <stdexcept>
++#include <string>
++#include <ament_index_cpp/get_package_share_directory.hpp>
++namespace m20_local_planner_ros2
++{
++namespace
++{
++template<typename T> T dp(rclcpp::Node * n, const std::string & name, const T & v) {return n->declare_parameter<T>(name, v);}
++std::chrono::nanoseconds period(double hz) {return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(1.0/std::max(0.1,hz)));}
++}
++
++LocalPlannerNode::LocalPlannerNode(const rclcpp::NodeOptions & options)
++: Node("m20_dog_local_planner_v04", options), config_(loadConfig())
++{
++  library_ = std::make_shared<PathLibrary>(); std::string err;
++  if (!library_->load(config_.path_folder, config_.path_count, config_.path_sample_count,
++      config_.grid_voxel_count_x * config_.grid_voxel_count_y, &err)) {throw std::runtime_error(err);}
++  grid_ = std::make_unique<PointCloudGrid>(config_);
++  debug_grid_ = std::make_unique<GridMap2D>();
++  dwa_ = std::make_unique<DwaPlanner>(config_, library_);
++  line_ = std::make_unique<LinePlanner>(config_, *dwa_);
++
++  const auto odom_t = dp<std::string>(this,"odom_topic","/ODOM");
++  const auto cloud_t = dp<std::string>(this,"cloud_topic","/NAV_POINTS");
++  const auto path_t = dp<std::string>(this,"global_path_topic","/path_Astar");
++  const auto local_t = dp<std::string>(this,"local_goal_topic","/local_goal");
++  const auto goal_t = dp<std::string>(this,"goal_topic","/goal_pose");
++  const auto internal_goal_t = dp<std::string>(
++    this, "navigation_goal_topic", "/m20/navigation_goal");
++  const auto cancel_t = dp<std::string>(this, "navigation_cancel_topic", "/m20/navigation_cancel");
++  const auto action_name = dp<std::string>(this, "navigation_action_name", "/navigate_to_pose");
++  const auto motion_t = dp<std::string>(this,"motion_info_topic","/MOTION_INFO");
++  const auto cmd_t = dp<std::string>(this,"command_topic","/NAV_CMD");
++  const auto nav_cmd_t = dp<std::string>(this,"nav_cmd_topic","/NAV_CMD");
++  auto command_output_mode = dp<std::string>(this,"command_output_mode","cmd_vel");
++  std::transform(command_output_mode.begin(), command_output_mode.end(),
++    command_output_mode.begin(), [](unsigned char c) {return static_cast<char>(std::tolower(c));});
++
++  odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(odom_t, rclcpp::SensorDataQoS(), std::bind(&LocalPlannerNode::odometryHandler,this,std::placeholders::_1));
++  cloud_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(cloud_t, rclcpp::SensorDataQoS(), std::bind(&LocalPlannerNode::laserCloudHandler,this,std::placeholders::_1));
++  path_sub_ = create_subscription<nav_msgs::msg::Path>(path_t, rclcpp::QoS(5).reliable(), std::bind(&LocalPlannerNode::globalPathHandler,this,std::placeholders::_1));
++  local_goal_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(local_t, rclcpp::QoS(5).reliable(), std::bind(&LocalPlannerNode::localGoalHandler,this,std::placeholders::_1));
++  goal_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(goal_t, rclcpp::QoS(5).reliable(), std::bind(&LocalPlannerNode::goalHandler,this,std::placeholders::_1));
++  motion_odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
++    motion_t, rclcpp::SensorDataQoS(),
++    std::bind(&LocalPlannerNode::motionOdomHandler, this, std::placeholders::_1));
++  if (command_output_mode == "cmd_vel") {
++    cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>(cmd_t, 10);
++  } else if (command_output_mode == "nav_cmd") {
++#ifdef M20_DOG_V04_HAS_DRDDS
++    nav_cmd_pub_ = create_publisher<drdds::msg::NavCmd>(nav_cmd_t, 10);
++    publish_nav_cmd_ = true;
++#else
++    throw std::runtime_error(
++            "command_output_mode=nav_cmd 需要狗上 drdds 接口；当前构建环境未找到 drdds。");
++#endif
++  } else {
++    throw std::runtime_error(
++            "command_output_mode 仅支持 cmd_vel 或 nav_cmd，当前值: " + command_output_mode);
++  }
++  status_pub_ = create_publisher<std_msgs::msg::Int32>("/PLANNER_STATUS",10); warning_pub_ = create_publisher<std_msgs::msg::Int32>("/PLANNER_WARNING",10);
++  internal_goal_pub_ = create_publisher<geometry_msgs::msg::PoseStamped>(internal_goal_t, 10);
++  cancel_pub_ = create_publisher<geometry_msgs::msg::PoseStamped>(cancel_t, 10);
++  local_path_pub_ = create_publisher<nav_msgs::msg::Path>("/local_path",2); track_path_pub_ = create_publisher<nav_msgs::msg::Path>("/track_path_baselink",2);
++  free_paths_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("/free_paths",2); local_goal_base_pub_ = create_publisher<geometry_msgs::msg::PoseStamped>("/local_goal_baselink",2);
++  lookahead_point_pub_ = create_publisher<geometry_msgs::msg::PoseStamped>(
++    config_.lookahead_point_topic, 2);
++  mode_pub_ = create_publisher<std_msgs::msg::Bool>("/planner_mode",2);
++  if (config_.publish_occupancy_grid) {
++    occupancy_grid_pub_ = create_publisher<nav_msgs::msg::OccupancyGrid>(
++      config_.occupancy_grid_topic, 2);
++  }
++  RCLCPP_INFO(
++    get_logger(), "速度输出模式: %s", publish_nav_cmd_ ? "nav_cmd (/NAV_CMD)" : "cmd_vel");
++
++  navigation_action_server_ = rclcpp_action::create_server<NavigateToPose>(
++    this, action_name,
++    std::bind(&LocalPlannerNode::handleNavigationGoal, this,
++      std::placeholders::_1, std::placeholders::_2),
++    std::bind(&LocalPlannerNode::handleNavigationCancel, this, std::placeholders::_1),
++    std::bind(&LocalPlannerNode::handleNavigationAccepted, this, std::placeholders::_1));
++  navigation_action_client_ = rclcpp_action::create_client<NavigateToPose>(this, action_name);
++
++  cancel_srv_ = create_service<std_srvs::srv::Trigger>(
++    "/CANCEL_NAV_PLANNER",
++    [this](
++      const std::shared_ptr<std_srvs::srv::Trigger::Request>,
++      std::shared_ptr<std_srvs::srv::Trigger::Response> response)
++    {
++      bool have_active_goal = false;
++      {
++        std::lock_guard<std::mutex> lock(mutex_);
++        have_active_goal = current_goal_handle_ && current_goal_handle_->is_active();
++      }
++      if (!have_active_goal) {
++        response->success = true;
++        response->message = "no active navigation goal";
++        return;
++      }
++      if (!navigation_action_client_->action_server_is_ready()) {
++        response->success = false;
++        response->message = "navigation action server is not ready";
++        return;
++      }
++      navigation_action_client_->async_cancel_all_goals();
++      response->success = true;
++      response->message = "cancel request accepted";
++    });
++  mode_srv_ = create_service<std_srvs::srv::SetBool>(
++    "/set_direct_line_mode",
++    [this](
++      const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
++      std::shared_ptr<std_srvs::srv::SetBool::Response> response)
++    {
++      std::lock_guard<std::mutex> lock(mutex_);
++      config_.direct_line_mode = request->data;
++      line_->resetVelocity();
++      response->success = true;
++      response->message = request->data ? "direct line" : "DWA";
++    });
++
++  planner_timer_ = create_wall_timer(period(config_.planner_frequency), std::bind(&LocalPlannerNode::PlannerLoop,this));
++  monitor_timer_ = create_wall_timer(period(config_.monitor_loop_frequency), std::bind(&LocalPlannerNode::MonitorLoop,this));
++  action_timer_ = create_wall_timer(
++    std::chrono::milliseconds(100), std::bind(&LocalPlannerNode::actionLoop, this));
++}
++
++PlannerConfig LocalPlannerNode::loadConfig()
++{
++  PlannerConfig c;
++#define D(NAME,MEMBER) c.MEMBER=dp(this,NAME,c.MEMBER)
++  D("lookAheadDis",look_ahead_distance); D("maxSpeedX",max_speed_x); D("maxSpeedY",max_speed_y); D("maxTheta",max_theta);
++  D("max_lateral_speed_track",max_lateral_speed_track);
++  D("barking_deceleration",braking_deceleration); D("stop_distance",stop_distance); D("max_v_threshold",max_v_threshold);
++  D("robotLength",robot_length); D("robotWidth",robot_width); D("sensorOffsetX",sensor_offset_x); D("sensorOffsetY",sensor_offset_y);
++  D("obstacleHeightThre",obstacle_height_threshold); D("goal_in_ob_dis",goal_in_obstacle_distance); D("goal_in_ob_z",goal_in_obstacle_z); D("pointPerPathThre",point_per_path_threshold);
++  D("grid_size_",grid_size); D("grid_occu_num_",grid_occupancy_count); D("grid_z_min",grid_z_min); D("grid_z_max",grid_z_max); D("enable_cloud_stacking",enable_cloud_stacking); D("cloud_stack_size",cloud_stack_size);
++  D("enable_cloud_filter",enable_cloud_filter); D("cloud_filter_z_min",cloud_filter_z_min); D("cloud_filter_z_max",cloud_filter_z_max);
++  D("cloud_filter_outer_min_x",cloud_filter_outer_min_x); D("cloud_filter_outer_max_x",cloud_filter_outer_max_x);
++  D("cloud_filter_outer_min_y",cloud_filter_outer_min_y); D("cloud_filter_outer_max_y",cloud_filter_outer_max_y);
++  D("cloud_filter_body_min_x",cloud_filter_body_min_x); D("cloud_filter_body_max_x",cloud_filter_body_max_x);
++  D("cloud_filter_body_min_y",cloud_filter_body_min_y); D("cloud_filter_body_max_y",cloud_filter_body_max_y);
++  D("directLine_mode",direct_line_mode); D("judge_close",judge_close); D("change_close",change_close); D("backward_mode",backward_mode); D("judge_turn",judge_turn);
++  D("xy_tolerance",xy_tolerance); D("yaw_tolerance",yaw_tolerance); D("block_number",block_number); D("dwa_fine_tune_distance",dwa_fine_tune_distance);
++  D("weight_goal",weight_goal); D("weight_yaw",weight_yaw); D("weight_spdy",weight_speed_y); D("weight_ob1",weight_obstacle_1); D("weight_ob2",weight_obstacle_2); D("weight_ob3",weight_obstacle_3);
++  D("local_point_dis",local_point_distance); D("local_point_dis_v_max",local_point_distance_v_max); D("local_try",local_try); D("strict_external_local_goal",strict_external_local_goal);
++  D("dog_local_goal_max_trajectory_range",dog_local_goal_max_trajectory_range);
++  D("dog_local_goal_local_point_dis",dog_local_goal_local_point_distance);
++  D("dog_local_goal_local_point_dis_v_max",dog_local_goal_local_point_distance_v_max);
++  D("dog_local_goal_max_speed_x",dog_local_goal_max_speed_x);
++  D("dog_local_goal_step_size",dog_local_goal_step_size);
++  D("dog_local_goal_sharp_turn_angle",dog_local_goal_sharp_turn_angle_deg);
++  D("dog_local_goal_search_window",dog_local_goal_search_window);
++  D("dog_local_goal_path_epsilon",dog_local_goal_path_epsilon);
++  D("global_plan_prune_distance",global_plan_prune_distance); D("global_plan_local_map_ratio",global_plan_local_map_ratio);
++  D("path_num",path_count); D("path_sample_num",path_sample_count); D("grid_voxel_size",grid_voxel_size); D("grid_voxel_offset_x",grid_voxel_offset_x); D("grid_voxel_offset_y",grid_voxel_offset_y); D("grid_voxel_num_x",grid_voxel_count_x); D("grid_voxel_num_y",grid_voxel_count_y);
++  D("turn_yaw_kp",turn_yaw_kp); D("angleThreshold",angle_threshold_deg); D("sumAngleThreshold",sum_angle_threshold_deg); D("minSegmentLength",min_segment_length); D("trackDis",track_distance); D("speed_ratio",speed_ratio); D("speed_ratio_yaw",speed_ratio_yaw);
++  D("dl_min_yaw",direct_min_yaw); D("dl_min_x",direct_min_x); D("dl_min_y",direct_min_y); D("pl_min_yaw",planner_min_yaw); D("pl_min_x",planner_min_x); D("pl_min_y",planner_min_y); D("dl_line_yaw_min",direct_line_yaw_min);
++  D("close_deceleration",close_deceleration); D("proximity_distance",proximity_distance); D("warning_threshold",warning_threshold); D("vel_acc_threshold",velocity_acceleration_threshold); D("x_acc_increment",x_acc_increment);
++  D("count_num",count_num); D("only_rotate_yaw",only_rotate_yaw); D("adjust_yaw_min_",adjust_yaw_min_deg); D("rotate_detect_dis",rotate_detect_distance); D("turn_approach_threshold",turn_approach_threshold); D("monitor_loop_frequency",monitor_loop_frequency); D("planner_frequency",planner_frequency); D("sharp_turn_angle",sharp_turn_angle_deg);
++  D("strict_binary_path_hysteresis",strict_binary_path_hysteresis);
++  D("enable_path_hysteresis",enable_path_hysteresis);
++#undef D
++  c.base_frame=dp<std::string>(this,"base_frame",c.base_frame); c.global_frame=dp<std::string>(this,"global_frame",c.global_frame);
++  c.publish_debug=dp(this,"publish_debug",c.publish_debug);
++  c.performance_log=dp(this,"performance_log",c.performance_log);
++  c.performance_log_interval_ms=dp(this,"performance_log_interval_ms",c.performance_log_interval_ms);
++  c.use_dog_global_local_goal=dp(this,"use_dog_global_local_goal",c.use_dog_global_local_goal);
++  c.publish_occupancy_grid=dp(this,"publish_occupancy_grid",c.publish_occupancy_grid);
++  c.occupancy_grid_topic=dp<std::string>(this,"occupancy_grid_topic",c.occupancy_grid_topic);
++  c.lookahead_point_topic=dp<std::string>(this,"lookahead_point_topic",c.lookahead_point_topic);
++  c.local_goal_timeout=dp(this,"local_goal_timeout",c.local_goal_timeout); c.enforce_cloud_frame=dp(this,"enforce_cloud_frame",c.enforce_cloud_frame);
++  c.motion_feedback_timeout=dp(this,"motion_feedback_timeout",c.motion_feedback_timeout);
++  c.motion_stall_command_linear_threshold=dp(this,"motion_stall_command_linear_threshold",c.motion_stall_command_linear_threshold);
++  c.motion_stall_command_yaw_threshold=dp(this,"motion_stall_command_yaw_threshold",c.motion_stall_command_yaw_threshold);
++  c.motion_stall_actual_linear_threshold=dp(this,"motion_stall_actual_linear_threshold",c.motion_stall_actual_linear_threshold);
++  c.motion_stall_actual_yaw_threshold=dp(this,"motion_stall_actual_yaw_threshold",c.motion_stall_actual_yaw_threshold);
++  c.motion_stall_duration=dp(this,"motion_stall_duration",c.motion_stall_duration);
++  const std::string def =
++    ament_index_cpp::get_package_share_directory("m20_navigation_dog_fidelity_v04") +
++    "/paths/first";
++  c.path_folder = dp<std::string>(this, "path_folder", def);
++  return c;
++}
++
++Pose2D LocalPlannerNode::pose2D(const geometry_msgs::msg::Pose & p)
++{
++  const auto & q=p.orientation; return Pose2D{p.position.x,p.position.y,std::atan2(2*(q.w*q.z+q.x*q.y),1-2*(q.y*q.y+q.z*q.z))};
++}
++Pose2D LocalPlannerNode::globalToBase(const Pose2D & g) const
++{
++  const double dx=g.x-robot_pose_.x,dy=g.y-robot_pose_.y,c=std::cos(robot_pose_.yaw),s=std::sin(robot_pose_.yaw);
++  return Pose2D{c*dx+s*dy,-s*dx+c*dy,normalizeAngle(g.yaw-robot_pose_.yaw)};
++}
++void LocalPlannerNode::odometryHandler(nav_msgs::msg::Odometry::SharedPtr msg)
++{
++  std::lock_guard<std::mutex> l(mutex_); Pose2D raw=pose2D(msg->pose.pose); const double c=std::cos(raw.yaw),s=std::sin(raw.yaw);
++  robot_pose_.x=raw.x-c*config_.sensor_offset_x+s*config_.sensor_offset_y; robot_pose_.y=raw.y-s*config_.sensor_offset_x-c*config_.sensor_offset_y; robot_pose_.yaw=raw.yaw;
++  have_odom_=true; dwa_->updateOdom(robot_pose_.x,robot_pose_.y,robot_pose_.yaw);
++  // Deliberately ignore msg->twist: recovered binary uses ODOM pose only.
++}
++void LocalPlannerNode::laserCloudHandler(sensor_msgs::msg::PointCloud2::SharedPtr msg)
++{
++  const auto total_begin = std::chrono::steady_clock::now();
++  if (config_.enforce_cloud_frame && !msg->header.frame_id.empty() && msg->header.frame_id != config_.base_frame) {RCLCPP_WARN_THROTTLE(get_logger(),*get_clock(),2000,"Reject cloud frame '%s'; expected '%s'",msg->header.frame_id.c_str(),config_.base_frame.c_str()); return;}
++  PointCloudFilterStats stats;
++  std::string err; if (!grid_->update(*msg,&err,&stats)) {RCLCPP_WARN_THROTTLE(get_logger(),*get_clock(),2000,"cloud: %s",err.c_str());return;}
++  const auto snapshot = grid_->snapshot();
++  const auto grid_ready = std::chrono::steady_clock::now();
++  if (config_.publish_occupancy_grid && occupancy_grid_pub_ && snapshot) {
++    debug_grid_->update(*snapshot);
++    publishOccupancyGrid(*debug_grid_);
++  }
++  const auto callback_end = std::chrono::steady_clock::now();
++  if (config_.performance_log) {
++    const auto interval = std::chrono::milliseconds(std::max(1, config_.performance_log_interval_ms));
++    if (last_cloud_performance_log_.time_since_epoch().count() == 0 || callback_end - last_cloud_performance_log_ >= interval) {
++      RCLCPP_INFO(get_logger(),
++        "[性能][栅格] 输入=%zu 接受=%zu 地图点=%zu 占据投影=%zu 更新=%.3fms 调试栅格/发布=%.3fms 总计=%.3fms",
++        stats.input_points, stats.accepted_points, snapshot ? snapshot->points.size() : 0U,
++        snapshot ? snapshot->occupied_ids.size() : 0U,
++        std::chrono::duration<double, std::milli>(grid_ready - total_begin).count(),
++        std::chrono::duration<double, std::milli>(callback_end - grid_ready).count(),
++        std::chrono::duration<double, std::milli>(callback_end - total_begin).count());
++      last_cloud_performance_log_ = callback_end;
++    }
++  }
++  std::lock_guard<std::mutex> l(mutex_); have_cloud_=true; dwa_->updateMap(snapshot);
++}
++void LocalPlannerNode::globalPathHandler(nav_msgs::msg::Path::SharedPtr msg)
++{
++  std::lock_guard<std::mutex> lock(mutex_);
++  if (!active_ || !sameStamp(msg->header.stamp, current_action_goal_.header.stamp)) {
++    return;
++  }
++  if (msg->poses.empty()) {
++    dwa_->pathHandler(nullptr);
++    return;
++  }
++  dwa_->pathHandler(msg.get());
++}
++void LocalPlannerNode::localGoalHandler(geometry_msgs::msg::PoseStamped::SharedPtr msg)
++{
++  std::lock_guard<std::mutex> lock(mutex_);
++  if (!active_ || !sameStamp(msg->header.stamp, current_action_goal_.header.stamp)) {
++    return;
++  }
++  dwa_->updateLocalGoal(msg.get());
++  local_goal_rx_ = now();
++}
++void LocalPlannerNode::goalHandler(geometry_msgs::msg::PoseStamped::SharedPtr msg)
++{
++  if (!navigation_action_client_->action_server_is_ready()) {
++    RCLCPP_ERROR(get_logger(), "收到 /goal_pose，但 /navigate_to_pose Action Server 尚未就绪");
++    return;
++  }
++  NavigateToPose::Goal action_goal;
++  action_goal.pose = *msg;
++  if (action_goal.pose.header.frame_id.empty()) {
++    action_goal.pose.header.frame_id = config_.global_frame;
++  }
++  action_goal.pose.header.stamp = now();
++  navigation_action_client_->async_send_goal(action_goal);
++}
++void LocalPlannerNode::motionOdomHandler(nav_msgs::msg::Odometry::SharedPtr msg)
++{
++  std::lock_guard<std::mutex> l(mutex_);
++  // /odom_fangzhen 是 nav_msgs/Odometry；twist 的 child-frame 速度用于比对 cmd_vel 与实际运动。
++  motion_velocity_ = {
++    msg->twist.twist.linear.x, msg->twist.twist.linear.y, msg->twist.twist.angular.z};
++  motion_odom_rx_ = now();
++  have_motion_odom_ = true;
++}
++
++void LocalPlannerNode::publishStop(int status)
++{
++  previous_command_=geometry_msgs::msg::Twist{}; publishCommand(previous_command_); std_msgs::msg::Int32 s;s.data=status;status_pub_->publish(s);
++}
++
++void LocalPlannerNode::publishCommand(const geometry_msgs::msg::Twist & command)
++{
++#ifdef M20_DOG_V04_HAS_DRDDS
++  if (publish_nav_cmd_) {
++    drdds::msg::NavCmd nav_cmd;
++    // 狗上 drdds 的 NavCmd 使用公开 data 字段，不是 data() 访问器。
++    auto & data = nav_cmd.data;
++    data.x_vel = static_cast<float>(command.linear.x);
++    data.y_vel = static_cast<float>(command.linear.y);
++    data.yaw_vel = static_cast<float>(command.angular.z);
++    nav_cmd_pub_->publish(nav_cmd);
++    return;
++  }
++#endif
++  if (cmd_pub_) {cmd_pub_->publish(command);}
++}
++
++void LocalPlannerNode::publishOccupancyGrid(const GridMap2D & grid)
++{
++  nav_msgs::msg::OccupancyGrid message;
++  message.header.stamp = now();
++  message.header.frame_id = config_.base_frame;
++  message.info.resolution = static_cast<float>(grid.resolution());
++  message.info.width = static_cast<uint32_t>(grid.countX());
++  message.info.height = static_cast<uint32_t>(grid.countY());
++  message.info.origin.position.x = grid.offsetX();
++  message.info.origin.position.y = grid.offsetY();
++  message.info.origin.orientation.w = 1.0;
++  message.data.assign(
++    static_cast<std::size_t>(grid.countX() * grid.countY()), static_cast<int8_t>(0));
++  for (int ix = 0; ix < grid.countX(); ++ix) {
++    for (int iy = 0; iy < grid.countY(); ++iy) {
++      const std::size_t destination = static_cast<std::size_t>(iy * grid.countX() + ix);
++      message.data[destination] = grid.occupied(ix, iy) ? 100 : 0;
++    }
++  }
++  occupancy_grid_pub_->publish(message);
++}
++
++void LocalPlannerNode::reportMotionStall(
++  const geometry_msgs::msg::Twist &, int)
++{
++  // 保留调用接口，关闭点云和运动诊断日志。
++}
++
++void LocalPlannerNode::PlannerLoop()
++{
++  std::lock_guard<std::mutex> l(mutex_); if(!active_||!have_odom_||!have_cloud_){return;}
++  std_msgs::msg::Bool m;m.data=config_.direct_line_mode;mode_pub_->publish(m);
++  if(config_.direct_line_mode && have_direct_goal_){
++    const Pose2D g=globalToBase(pose2D(direct_goal_.pose)); const auto snap=grid_->snapshot(); if(!snap){return;}
++    const auto r=line_->runLine(g,*snap,previous_command_,now()); previous_command_=r.command;publishCommand(r.command);track_path_pub_->publish(r.track_path);
++    std_msgs::msg::Int32 s;s.data=r.goal_reached?PlannerStatus::kIdleOrReached:(r.blocked?PlannerStatus::kObstacleBlocked:PlannerStatus::kRunning);status_pub_->publish(s); reportMotionStall(r.command,s.data); if(r.goal_reached){markGoalSucceededLocked();} return;
++  }
++  const bool fresh=local_goal_rx_.nanoseconds()!=0 && (now()-local_goal_rx_).seconds()<=config_.local_goal_timeout; dwa_->setLocalGoalFresh(fresh);dwa_->setCycleStamp(now());
++  auto r=dwa_->runDWA(0); previous_command_=r.command;publishCommand(r.command); std_msgs::msg::Int32 s;s.data=r.status;status_pub_->publish(s); reportMotionStall(r.command, r.status);
++  if (config_.performance_log) {
++    const auto log_now = std::chrono::steady_clock::now();
++    const auto interval = std::chrono::milliseconds(std::max(1, config_.performance_log_interval_ms));
++    if (last_dwa_performance_log_.time_since_epoch().count() == 0 || log_now - last_dwa_performance_log_ >= interval) {
++      RCLCPP_INFO(get_logger(),
++        "[性能][DWA] 总=%.3fms 目标=%.3fms 候选=%.3fms 罚分=%.3fms 选轨/精检=%.3fms 指令=%.3fms 可视化=%.3fms 地图点=%zu 占据=%zu 路径=%zu 重试=%zu",
++        r.total_ms, r.goal_ms, r.candidate_filter_ms, r.path_penalty_ms,
++        r.selection_ms, r.command_ms, r.visualization_ms, r.map_points,
++        r.occupied_cells, r.trajectory_count, r.judge_path_rejected);
++      last_dwa_performance_log_ = log_now;
++    }
++  }
++  if (r.local_path.poses.size()) {
++    local_path_pub_->publish(r.local_path);
++  }
++  if (config_.publish_debug && r.free_paths.width) {
++    free_paths_pub_->publish(r.free_paths);
++  }
++  local_goal_base_pub_->publish(r.local_goal_base);
++  double lookahead_x = 0.0, lookahead_y = 0.0, lookahead_yaw = 0.0;
++  if (dwa_->getLocalGoal(lookahead_x, lookahead_y, lookahead_yaw)) {
++    geometry_msgs::msg::PoseStamped lookahead;
++    lookahead.header.stamp = now();
++    lookahead.header.frame_id = config_.global_frame;
++    lookahead.pose.position.x = lookahead_x;
++    lookahead.pose.position.y = lookahead_y;
++    lookahead.pose.orientation.z = std::sin(lookahead_yaw * 0.5);
++    lookahead.pose.orientation.w = std::cos(lookahead_yaw * 0.5);
++    lookahead_point_pub_->publish(lookahead);
++  }
++  if(r.goal_reached){markGoalSucceededLocked();}
++}
++void LocalPlannerNode::MonitorLoop()
++{
++  std::lock_guard<std::mutex> l(mutex_);
++  if (
++    previous_command_.linear.x == 0.0 && previous_command_.linear.y == 0.0 &&
++    previous_command_.angular.z == 0.0)
++  {
++    return;
++  }
++  RCLCPP_INFO_THROTTLE(get_logger(),*get_clock(),1000,
++    "pose[%.3f %.3f %.3f] cmd[%.3f %.3f %.3f]",
++    robot_pose_.x,robot_pose_.y,robot_pose_.yaw,
++    previous_command_.linear.x,previous_command_.linear.y,previous_command_.angular.z);
++}
++}  // namespace m20_local_planner_ros2
