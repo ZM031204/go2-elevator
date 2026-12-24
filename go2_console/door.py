@@ -114,9 +114,11 @@ def classify(cloud, c):
         return 'CLOSED', detail
     if head_on and not both_sides:
         return 'UNKNOWN', detail + '，开口缺少双侧门框参照'
-    # Four or five deep bins were also observed with the door shut at an
-    # oblique angle. Require a centered opening and sparse near returns per bin.
-    if (deep[1:5].all() and deep.sum() >= 5 and not solid.any()
-            and (near <= np.maximum(2, .05 * total)).all()):
+    # V5.3 (2026-12-24): 现场门关时深处通常 0/6；门开时常见 4~6/6 深处格。
+    # 原规则要求中间 4 格全深且 near 回波极少，实际张开后常因门槛/门框落在
+    # 近平面（near[0] 约 12~17 点）而被判 UNKNOWN。改为深处 >=4/6 且无门面
+    # 实心格即视为 OPEN；门口两侧参照仍由上面的 head_on/both_sides 检查保留。
+    if (deep.sum() >= 4 and deep[1:5].sum() >= 3 and not solid.any()
+            and near[1:5].sum() <= max(2, .02 * total.sum())):
         return 'OPEN', detail
     return 'UNKNOWN', detail + '，开口不连续、部分开启或回波不明确'

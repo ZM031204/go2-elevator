@@ -552,16 +552,16 @@ geometry_msgs::msg::Twist DwaPlanner::CmdCalculate(
     cmd.linear.x = config_.close_deceleration * goal_base.x;
     cmd.linear.y = config_.close_deceleration * goal_base.y;
     cmd.angular.z = 0.0;
-    if (std::abs(cmd.linear.x) < config_.direct_min_x &&
-      std::abs(cmd.linear.y) < config_.direct_min_y)
+    if (std::abs(cmd.linear.x) < config_.fine_tune_min_x &&
+      std::abs(cmd.linear.y) < config_.fine_tune_min_y)
     {
       double gain = 0.5;
       for (int i = 0; i < 100; ++i) {
-        gain += 0.05;  // recovered constant at binary .rodata 0xd4288
+        gain += 0.05;
         cmd.linear.x = goal_base.x * gain;
         cmd.linear.y = goal_base.y * gain;
-        if (std::abs(cmd.linear.x) >= config_.direct_min_x ||
-          std::abs(cmd.linear.y) >= config_.direct_min_y) {break;}
+        if (std::abs(cmd.linear.x) >= config_.fine_tune_min_x ||
+          std::abs(cmd.linear.y) >= config_.fine_tune_min_y) {break;}
       }
     }
   } else {
@@ -693,7 +693,7 @@ DwaRunResult DwaPlanner::runDWA(int mode)
   // lie on a dynamic obstacle.  Such an obstacle must reach the normal DWA
   // candidate rejection/scoring stages so a lateral trajectory can be chosen.
   // It checks the final task goal only when that goal is already close.
-  if (have_final_goal_) {
+  if (config_.enable_goal_in_obstacle_check && have_final_goal_) {
     const Pose2D final_goal_base = globalToBase(final_goal_global_);
     if (shouldCheckFinalGoalObstacle(
         have_final_goal_, config_.look_ahead_distance, final_goal_base) &&
@@ -733,6 +733,19 @@ DwaRunResult DwaPlanner::runDWA(int mode)
   result.judge_path_rejected = judge_path_rejected_;
   result.selection_ms = elapsedMilliseconds(selection_begin, std::chrono::steady_clock::now());
   if (selected_path_ < 0) {
+    // V5.3: 终点 0.6 m 内若所有采样轨迹都被墙面碰撞否决，直接微调分支不依赖
+    // 轨迹库速度，用 path_id=0 计算并向终点收敛，避免离终点几厘米处原地不动。
+    const double fine_distance = std::hypot(goal_base.x, goal_base.y);
+    if (config_.fine_tune_fallback_without_path && fine_distance <= config_.dwa_fine_tune_distance) {
+      selected_path_ = 0;
+      result.selected_path = 0;
+      result.command = CmdCalculate(data, local_goal_global_.x, local_goal_global_.y,
+        local_goal_global_.yaw, 0, mode, &result);
+      result.success = result.status == PlannerStatus::kRunning || result.goal_reached;
+      result.command_ms = 0.0;
+      result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
+      return result;
+    }
     result.status = PlannerStatus::kNoFeasiblePath;
     const auto visualization_begin = std::chrono::steady_clock::now();
     result.free_paths = dataVisualization(*data);

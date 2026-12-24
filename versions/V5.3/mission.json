@@ -1,0 +1,44 @@
+{
+  "frame": "map",
+  "action": "/navigate_to_pose",
+  "odom": "/ODOM",
+  "command_topic": "/cmd_vel",
+  "xy_tolerance": 0.18,
+  "goal2_xy_tolerance": 0.03,
+  "yaw_tolerance": 0.25,
+  "linear_speed_limit": 0.10,
+  "angular_speed_limit": 0.10,
+  "settle_seconds": 1.0,
+  "minimum_samples": 5,
+  "freshness_seconds": 0.8,
+  "goal_timeout": 180.0,
+  "verification_timeout": 15.0,
+  "arm_timeout": 90.0,
+  "third": {
+    "left_offset_m": 0.50,
+    "fallback_left_m": 0.60,
+    "entry_forward_m": 1.20,
+    "direct_speed": 0.12,
+    "xy_tolerance": 0.05,
+    "yaw_tolerance": 0.25,
+    "goal_timeout": 90.0,
+    "verification_timeout": 12.0,
+    "door_watch_interval": 1.0
+  },
+  "door": {
+    "timeout_seconds": 3.0,
+    "frame": "livox_frame",
+    "yaw_deg": 0.0,
+    "distance_m": 0.35,
+    "center_left_m": 0.0,
+    "width_m": 1.10,
+    "recess_m": 0.38,
+    "depth_gain_m": 0.35
+  },
+  "goals": [
+    {"name": "elevator_approach", "x": -3.64, "y": -11.84, "z": 0.25,
+     "quaternion": [-0.09, 0.08, 0.68, 0.71]},
+    {"name": "elevator_align", "x": -3.636072, "y": -10.550129, "z": 0.25,
+     "quaternion": [-0.09, 0.08, 0.68, 0.71]}
+  ]
+}

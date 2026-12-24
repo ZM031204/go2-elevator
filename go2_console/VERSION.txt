@@ -1,3 +1,4 @@
-go2_console V5.2 (2026-12-24)
-- V5.1: watch_door import order, goal2 3cm/6cm/10s, lateral track cap, continue --execute.
-- V5.2: stance lock DDS discovery/resend fix (ZM); removed StandUp fallback.
+go2_console V5.3 (2026-12-24)
+- V5.1: watch_door import order, goal2 3cm/6cm target, lateral track cap, continue --execute.
+- V5.2: stance DDS discovery wait + resend; removed StandUp fallback.
+- V5.3: continuous goal2/3 nav (press 0 to take over); direct /cmd_vel move; third choice 1/2 + direct left 0.60 m fallback; 4/6 door OPEN; monitor no remote lock; entry forward 1.20 m; move-test command; planner goal-in-obstacle disabled and near-wall fine-tune fallback.

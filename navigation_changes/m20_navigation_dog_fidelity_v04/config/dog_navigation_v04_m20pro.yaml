@@ -82,6 +82,8 @@ m20_dog_local_planner_v04:
     obstacleHeightThre: 0.10
     goal_in_ob_dis: 0.25
     goal_in_ob_z: 0.5
+    # V5.3: 电梯按钮前/门框旁终点在点云 0.25 m 内会被误判为"终点在障碍内"并零速。
+    enable_goal_in_obstacle_check: false
     pointPerPathThre: 1
     grid_size_: 0.05
     grid_occu_num_: 2
@@ -137,6 +139,10 @@ m20_dog_local_planner_v04:
     dl_min_x: 0.25
     # 终点微调bag反推：循环增益在|vy|达到0.30时停止。
     dl_min_y: 0.30
+    # V5.3: 终点 0.6 m 内直接微调的最小速度，配合 3 cm 容差避免 0.25 m/s 过冲。
+    fine_tune_min_x: 0.08
+    fine_tune_min_y: 0.08
+    fine_tune_fallback_without_path: true
     pl_min_yaw: 0.25
     pl_min_x: 0.25
     pl_min_y: 0.25

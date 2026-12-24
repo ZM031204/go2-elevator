@@ -138,7 +138,7 @@ PlannerConfig LocalPlannerNode::loadConfig()
   D("max_lateral_speed_track",max_lateral_speed_track);
   D("barking_deceleration",braking_deceleration); D("stop_distance",stop_distance); D("max_v_threshold",max_v_threshold);
   D("robotLength",robot_length); D("robotWidth",robot_width); D("sensorOffsetX",sensor_offset_x); D("sensorOffsetY",sensor_offset_y);
-  D("obstacleHeightThre",obstacle_height_threshold); D("goal_in_ob_dis",goal_in_obstacle_distance); D("goal_in_ob_z",goal_in_obstacle_z); D("pointPerPathThre",point_per_path_threshold);
+  D("obstacleHeightThre",obstacle_height_threshold); D("goal_in_ob_dis",goal_in_obstacle_distance); D("goal_in_ob_z",goal_in_obstacle_z); D("enable_goal_in_obstacle_check",enable_goal_in_obstacle_check); D("pointPerPathThre",point_per_path_threshold);
   D("grid_size_",grid_size); D("grid_occu_num_",grid_occupancy_count); D("grid_z_min",grid_z_min); D("grid_z_max",grid_z_max); D("enable_cloud_stacking",enable_cloud_stacking); D("cloud_stack_size",cloud_stack_size);
   D("enable_cloud_filter",enable_cloud_filter); D("cloud_filter_z_min",cloud_filter_z_min); D("cloud_filter_z_max",cloud_filter_z_max);
   D("cloud_filter_outer_min_x",cloud_filter_outer_min_x); D("cloud_filter_outer_max_x",cloud_filter_outer_max_x);
@@ -161,6 +161,7 @@ PlannerConfig LocalPlannerNode::loadConfig()
   D("path_num",path_count); D("path_sample_num",path_sample_count); D("grid_voxel_size",grid_voxel_size); D("grid_voxel_offset_x",grid_voxel_offset_x); D("grid_voxel_offset_y",grid_voxel_offset_y); D("grid_voxel_num_x",grid_voxel_count_x); D("grid_voxel_num_y",grid_voxel_count_y);
   D("turn_yaw_kp",turn_yaw_kp); D("angleThreshold",angle_threshold_deg); D("sumAngleThreshold",sum_angle_threshold_deg); D("minSegmentLength",min_segment_length); D("trackDis",track_distance); D("speed_ratio",speed_ratio); D("speed_ratio_yaw",speed_ratio_yaw);
   D("dl_min_yaw",direct_min_yaw); D("dl_min_x",direct_min_x); D("dl_min_y",direct_min_y); D("pl_min_yaw",planner_min_yaw); D("pl_min_x",planner_min_x); D("pl_min_y",planner_min_y); D("dl_line_yaw_min",direct_line_yaw_min);
+  D("fine_tune_min_x",fine_tune_min_x); D("fine_tune_min_y",fine_tune_min_y); D("fine_tune_fallback_without_path",fine_tune_fallback_without_path);
   D("close_deceleration",close_deceleration); D("proximity_distance",proximity_distance); D("warning_threshold",warning_threshold); D("vel_acc_threshold",velocity_acceleration_threshold); D("x_acc_increment",x_acc_increment);
   D("count_num",count_num); D("only_rotate_yaw",only_rotate_yaw); D("adjust_yaw_min_",adjust_yaw_min_deg); D("rotate_detect_dis",rotate_detect_distance); D("turn_approach_threshold",turn_approach_threshold); D("monitor_loop_frequency",monitor_loop_frequency); D("planner_frequency",planner_frequency); D("sharp_turn_angle",sharp_turn_angle_deg);
   D("strict_binary_path_hysteresis",strict_binary_path_hysteresis);
@@ -338,6 +339,10 @@ void LocalPlannerNode::PlannerLoop()
   }
   const bool fresh=local_goal_rx_.nanoseconds()!=0 && (now()-local_goal_rx_).seconds()<=config_.local_goal_timeout; dwa_->setLocalGoalFresh(fresh);dwa_->setCycleStamp(now());
   auto r=dwa_->runDWA(0); previous_command_=r.command;publishCommand(r.command); std_msgs::msg::Int32 s;s.data=r.status;status_pub_->publish(s); reportMotionStall(r.command, r.status);
+  if (r.status == PlannerStatus::kGoalInObstacle || r.status == PlannerStatus::kNoFeasiblePath) {
+    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+      "规划器状态=%d（1102=终点在障碍内, 1101=无可行轨迹），cmd零输出；检查终点/地图或等待人工接管", r.status);
+  }
   if (config_.performance_log) {
     const auto log_now = std::chrono::steady_clock::now();
     const auto interval = std::chrono::milliseconds(std::max(1, config_.performance_log_interval_ms));

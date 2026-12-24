@@ -1,0 +1,133 @@
+diff -ruN m20pkg_v51_dev/config/dog_navigation_v04_m20pro.yaml m20pkg_v53_dev/config/dog_navigation_v04_m20pro.yaml
+--- m20pkg_v51_dev/config/dog_navigation_v04_m20pro.yaml	2026-12-24 14:16:25.343094900 +0800
++++ m20pkg_v53_dev/config/dog_navigation_v04_m20pro.yaml	2026-12-24 15:56:08.861336900 +0800
+@@ -82,6 +82,8 @@
+     obstacleHeightThre: 0.10
+     goal_in_ob_dis: 0.25
+     goal_in_ob_z: 0.5
++    # V5.3: 电梯按钮前/门框旁终点在点云 0.25 m 内会被误判为"终点在障碍内"并零速。
++    enable_goal_in_obstacle_check: false
+     pointPerPathThre: 1
+     grid_size_: 0.05
+     grid_occu_num_: 2
+@@ -137,6 +139,10 @@
+     dl_min_x: 0.25
+     # 终点微调bag反推：循环增益在|vy|达到0.30时停止。
+     dl_min_y: 0.30
++    # V5.3: 终点 0.6 m 内直接微调的最小速度，配合 3 cm 容差避免 0.25 m/s 过冲。
++    fine_tune_min_x: 0.08
++    fine_tune_min_y: 0.08
++    fine_tune_fallback_without_path: true
+     pl_min_yaw: 0.25
+     pl_min_x: 0.25
+     pl_min_y: 0.25
+diff -ruN m20pkg_v51_dev/include/m20_local_planner_ros2_dog_v03/planner_config.hpp m20pkg_v53_dev/include/m20_local_planner_ros2_dog_v03/planner_config.hpp
+--- m20pkg_v51_dev/include/m20_local_planner_ros2_dog_v03/planner_config.hpp	2026-12-24 14:16:25.339095400 +0800
++++ m20pkg_v53_dev/include/m20_local_planner_ros2_dog_v03/planner_config.hpp	2026-12-24 15:56:08.853319300 +0800
+@@ -25,6 +25,9 @@
+   double obstacle_height_threshold{0.10};
+   double goal_in_obstacle_distance{0.25};
+   double goal_in_obstacle_z{0.5};
++  // V5.3: 终点常贴近电梯按钮墙/门框，原 0.25 m 点云否决会让狗在终点前原地不动。
++  // 关闭后仍保留局部轨迹碰撞检查和可达性约束，仅不再用点云否决终点。
++  bool enable_goal_in_obstacle_check{true};
+   int point_per_path_threshold{1};
+ 
+   double grid_size{0.05};
+@@ -103,6 +106,11 @@
+   double direct_min_yaw{0.7};
+   double direct_min_x{0.25};
+   double direct_min_y{0.25};
++  // V5.3: 终点 0.6 m 内直接微调的最小速度单独配置，3 cm 容差下避免 0.25 m/s 过冲。
++  double fine_tune_min_x{0.08};
++  double fine_tune_min_y{0.08};
++  // V5.3: 终点微调阶段若全部候选轨迹都因贴近墙面被判碰撞，仍允许直接微调收敛。
++  bool fine_tune_fallback_without_path{true};
+   double planner_min_yaw{0.25};
+   double planner_min_x{0.25};
+   double planner_min_y{0.25};
+diff -ruN m20pkg_v51_dev/src/dwa_planner.cpp m20pkg_v53_dev/src/dwa_planner.cpp
+--- m20pkg_v51_dev/src/dwa_planner.cpp	2026-12-24 14:16:25.342094900 +0800
++++ m20pkg_v53_dev/src/dwa_planner.cpp	2026-12-24 15:56:12.398617200 +0800
+@@ -552,16 +552,16 @@
+     cmd.linear.x = config_.close_deceleration * goal_base.x;
+     cmd.linear.y = config_.close_deceleration * goal_base.y;
+     cmd.angular.z = 0.0;
+-    if (std::abs(cmd.linear.x) < config_.direct_min_x &&
+-      std::abs(cmd.linear.y) < config_.direct_min_y)
++    if (std::abs(cmd.linear.x) < config_.fine_tune_min_x &&
++      std::abs(cmd.linear.y) < config_.fine_tune_min_y)
+     {
+       double gain = 0.5;
+       for (int i = 0; i < 100; ++i) {
+-        gain += 0.05;  // recovered constant at binary .rodata 0xd4288
++        gain += 0.05;
+         cmd.linear.x = goal_base.x * gain;
+         cmd.linear.y = goal_base.y * gain;
+-        if (std::abs(cmd.linear.x) >= config_.direct_min_x ||
+-          std::abs(cmd.linear.y) >= config_.direct_min_y) {break;}
++        if (std::abs(cmd.linear.x) >= config_.fine_tune_min_x ||
++          std::abs(cmd.linear.y) >= config_.fine_tune_min_y) {break;}
+       }
+     }
+   } else {
+@@ -693,7 +693,7 @@
+   // lie on a dynamic obstacle.  Such an obstacle must reach the normal DWA
+   // candidate rejection/scoring stages so a lateral trajectory can be chosen.
+   // It checks the final task goal only when that goal is already close.
+-  if (have_final_goal_) {
++  if (config_.enable_goal_in_obstacle_check && have_final_goal_) {
+     const Pose2D final_goal_base = globalToBase(final_goal_global_);
+     if (shouldCheckFinalGoalObstacle(
+         have_final_goal_, config_.look_ahead_distance, final_goal_base) &&
+@@ -733,6 +733,19 @@
+   result.judge_path_rejected = judge_path_rejected_;
+   result.selection_ms = elapsedMilliseconds(selection_begin, std::chrono::steady_clock::now());
+   if (selected_path_ < 0) {
++    // V5.3: 终点 0.6 m 内若所有采样轨迹都被墙面碰撞否决，直接微调分支不依赖
++    // 轨迹库速度，用 path_id=0 计算并向终点收敛，避免离终点几厘米处原地不动。
++    const double fine_distance = std::hypot(goal_base.x, goal_base.y);
++    if (config_.fine_tune_fallback_without_path && fine_distance <= config_.dwa_fine_tune_distance) {
++      selected_path_ = 0;
++      result.selected_path = 0;
++      result.command = CmdCalculate(data, local_goal_global_.x, local_goal_global_.y,
++        local_goal_global_.yaw, 0, mode, &result);
++      result.success = result.status == PlannerStatus::kRunning || result.goal_reached;
++      result.command_ms = 0.0;
++      result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
++      return result;
++    }
+     result.status = PlannerStatus::kNoFeasiblePath;
+     const auto visualization_begin = std::chrono::steady_clock::now();
+     result.free_paths = dataVisualization(*data);
+diff -ruN m20pkg_v51_dev/src/local_planner_node.cpp m20pkg_v53_dev/src/local_planner_node.cpp
+--- m20pkg_v51_dev/src/local_planner_node.cpp	2026-12-24 14:16:25.341095800 +0800
++++ m20pkg_v53_dev/src/local_planner_node.cpp	2026-12-24 15:56:08.855333000 +0800
+@@ -138,7 +138,7 @@
+   D("max_lateral_speed_track",max_lateral_speed_track);
+   D("barking_deceleration",braking_deceleration); D("stop_distance",stop_distance); D("max_v_threshold",max_v_threshold);
+   D("robotLength",robot_length); D("robotWidth",robot_width); D("sensorOffsetX",sensor_offset_x); D("sensorOffsetY",sensor_offset_y);
+-  D("obstacleHeightThre",obstacle_height_threshold); D("goal_in_ob_dis",goal_in_obstacle_distance); D("goal_in_ob_z",goal_in_obstacle_z); D("pointPerPathThre",point_per_path_threshold);
++  D("obstacleHeightThre",obstacle_height_threshold); D("goal_in_ob_dis",goal_in_obstacle_distance); D("goal_in_ob_z",goal_in_obstacle_z); D("enable_goal_in_obstacle_check",enable_goal_in_obstacle_check); D("pointPerPathThre",point_per_path_threshold);
+   D("grid_size_",grid_size); D("grid_occu_num_",grid_occupancy_count); D("grid_z_min",grid_z_min); D("grid_z_max",grid_z_max); D("enable_cloud_stacking",enable_cloud_stacking); D("cloud_stack_size",cloud_stack_size);
+   D("enable_cloud_filter",enable_cloud_filter); D("cloud_filter_z_min",cloud_filter_z_min); D("cloud_filter_z_max",cloud_filter_z_max);
+   D("cloud_filter_outer_min_x",cloud_filter_outer_min_x); D("cloud_filter_outer_max_x",cloud_filter_outer_max_x);
+@@ -161,6 +161,7 @@
+   D("path_num",path_count); D("path_sample_num",path_sample_count); D("grid_voxel_size",grid_voxel_size); D("grid_voxel_offset_x",grid_voxel_offset_x); D("grid_voxel_offset_y",grid_voxel_offset_y); D("grid_voxel_num_x",grid_voxel_count_x); D("grid_voxel_num_y",grid_voxel_count_y);
+   D("turn_yaw_kp",turn_yaw_kp); D("angleThreshold",angle_threshold_deg); D("sumAngleThreshold",sum_angle_threshold_deg); D("minSegmentLength",min_segment_length); D("trackDis",track_distance); D("speed_ratio",speed_ratio); D("speed_ratio_yaw",speed_ratio_yaw);
+   D("dl_min_yaw",direct_min_yaw); D("dl_min_x",direct_min_x); D("dl_min_y",direct_min_y); D("pl_min_yaw",planner_min_yaw); D("pl_min_x",planner_min_x); D("pl_min_y",planner_min_y); D("dl_line_yaw_min",direct_line_yaw_min);
++  D("fine_tune_min_x",fine_tune_min_x); D("fine_tune_min_y",fine_tune_min_y); D("fine_tune_fallback_without_path",fine_tune_fallback_without_path);
+   D("close_deceleration",close_deceleration); D("proximity_distance",proximity_distance); D("warning_threshold",warning_threshold); D("vel_acc_threshold",velocity_acceleration_threshold); D("x_acc_increment",x_acc_increment);
+   D("count_num",count_num); D("only_rotate_yaw",only_rotate_yaw); D("adjust_yaw_min_",adjust_yaw_min_deg); D("rotate_detect_dis",rotate_detect_distance); D("turn_approach_threshold",turn_approach_threshold); D("monitor_loop_frequency",monitor_loop_frequency); D("planner_frequency",planner_frequency); D("sharp_turn_angle",sharp_turn_angle_deg);
+   D("strict_binary_path_hysteresis",strict_binary_path_hysteresis);
+@@ -338,6 +339,10 @@
+   }
+   const bool fresh=local_goal_rx_.nanoseconds()!=0 && (now()-local_goal_rx_).seconds()<=config_.local_goal_timeout; dwa_->setLocalGoalFresh(fresh);dwa_->setCycleStamp(now());
+   auto r=dwa_->runDWA(0); previous_command_=r.command;publishCommand(r.command); std_msgs::msg::Int32 s;s.data=r.status;status_pub_->publish(s); reportMotionStall(r.command, r.status);
++  if (r.status == PlannerStatus::kGoalInObstacle || r.status == PlannerStatus::kNoFeasiblePath) {
++    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
++      "规划器状态=%d（1102=终点在障碍内, 1101=无可行轨迹），cmd零输出；检查终点/地图或等待人工接管", r.status);
++  }
+   if (config_.performance_log) {
+     const auto log_now = std::chrono::steady_clock::now();
+     const auto interval = std::chrono::milliseconds(std::max(1, config_.performance_log_interval_ms));

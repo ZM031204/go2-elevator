@@ -26,8 +26,13 @@ def validate_config(config):
         raise ValueError("minimum_samples must be at least 3")
     if len(config['goals']) != 2:
         raise ValueError('Expected two fixed goals before the relative third goal')
-    for group, keys in ((config, ('near_goal_distance', 'near_goal_timeout', 'arm_timeout')),
-                        (config['third'], ('left_offset_m', 'xy_tolerance', 'yaw_tolerance', 'goal_timeout',
+    # V5.3: 取消 0.10 m / 10 s 近点自动取消；保留旧字段兼容但不再强制要求。
+    for key in ('near_goal_distance', 'near_goal_timeout'):
+        if key in config and (not math.isfinite(config[key]) or config[key] <= 0):
+            raise ValueError('Invalid mission parameter: ' + key)
+    for group, keys in ((config, ('arm_timeout',)),
+                        (config['third'], ('left_offset_m', 'fallback_left_m', 'entry_forward_m', 'direct_speed',
+                                           'xy_tolerance', 'yaw_tolerance', 'goal_timeout',
                                            'verification_timeout', 'door_watch_interval'))):
         for key in keys:
             if not math.isfinite(group[key]) or group[key] <= 0:

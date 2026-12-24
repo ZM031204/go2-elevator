@@ -1,0 +1,18 @@
+阶段：V5.3（2026-12-24 16:00 部署；现场 V5.2 快照之后）
+状态：持续导航（取消 0.10 m/10 s 自动取消）；第二点按 0 取消转人工、按 1 按键；按完机械臂后 1=导航第三点 / 2=写死左移 0.60 m（导航中按 2 亦可）；门检测深处 4/6 即 OPEN；门监测不再因遥控改站位中止；进梯前进 1.20 m；新增 /cmd_vel 闭环直接移动与 move-test。
+
+现场测试问题（15:27 录制）：
+1. 第二点到达 0.05~0.13 m 后狗不前进：规划器“终点在障碍内”(goal_in_ob_dis=0.25 m) 在贴墙终点直接输出零速；且距终点 0.6 m 内若全部采样轨迹被墙面碰撞否决则 kNoFeasiblePath 零速；微调最小速度 dl_min_x=0.25/dl_min_y=0.30 对 3 cm 容差过粗。
+2. 第三点导航完全不动：同上的贴墙零速；第三点距侧墙约 0.22 m 落在 0.25 m 否定半径内。
+3. 门检测过严：原规则要求深处 6 格中中间 4 格全深且 near 回波极少，实际门开时常见 4~6/6 深处、门框/门槛回波使 near[0] 偏多而被判 UNKNOWN；门关一般 0/6。
+4. 门监测 guard 在遥控器移动站位超过 0.15 m/0.2 rad 时抛“监测站位已改变”退出；且 guard 还调用 ensure_idle。
+5. 进梯前进仅 0.50 m。
+
+对应修改：
+- 导航 m20_navigation_dog_fidelity_v044：enable_goal_in_obstacle_check=false；fine_tune_fallback_without_path=true（0.6 m 内无轨迹也直接用 CmdCalculate 微调）；fine_tune_min_x/y=0.08；状态 1102/1101 限频告警。
+- ros_ops.py：navigate 删除近点倒计时，监听 0(第二点)/2(第三点)；新增 poll_key、direct_move（/cmd_vel 20 Hz 闭环，按 /ODOM 校正，限速 0.12、超时自动泊车）、cancel_active_goal、third_choice；run_sequence 与 continue_from_button 支持 1/2 选择与导航中按 2；watch_door 去掉位置锚点与 ensure_idle 检查，进梯 entry_forward_m=1.20；zero_command 将 commands=None 视为零速（修复 elevator-continue 误报）。
+- door.py：OPEN 改为 deep>=4 且 deep[1:5]>=3 且无 solid 门面格，near[1:5] <= max(2, 0.02*total)。
+- mission.json/policy.py：删除 near_goal_distance/near_goal_timeout；third 增 fallback_left_m=0.60、entry_forward_m=1.20、direct_speed=0.12。
+- host.py：新增 move-test（--direction/--distance/--speed/--cancel-nav/--execute），版本 5.3。
+
+验证：容器内 py_compile、policy、test_door 9 项、test_direct_move_local 仿真通过、test_ros_sequence 19 场景 PASS（含 fallback）；导航包 colcon build 成功。未让真机移动/未发 StandUp。

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""ROS checks and owned Action-goal sequencing; no direct motion publisher.
+"""ROS checks, owned Action-goal sequencing and bounded direct-motion primitives.
 
-Go2 elevator console V5.2 (2026-12-24).
-V5.1: watch_door default-arg import order; goal2 3 cm tolerance with forward
-6 cm target and 10 s near-goal fallback; lateral tracking cap; continue entry.
-V5.2: paired with ZM stance lock V5.2 (DDS discovery wait + request resend;
-removed StandUp fallback). Console logic unchanged from V5.1.
+Go2 elevator console V5.3 (2026-12-24).
+V5.3: removed 10 s near-goal auto-cancel (normal continuous navigation; press 0
+during goal2 to cancel and take over manually); added short closed-loop direct
+motion on /cmd_vel; after arm press choose 1=nav to third point or 2=skip nav and
+direct left 0.60 m (also press 2 during nav); 4/6 open door rule; door monitor no
+longer aborts when remote control repositions the dog; forward 1.20 m after open.
 """
-__version__ = "5.2"
+__version__ = "5.3"
 import argparse
 import fcntl
 import json
@@ -127,7 +128,12 @@ class Observer(Node):
         return 0 <= time.monotonic() - self.last.get(key, -math.inf) <= seconds
 
     def zero_command(self, require_fresh=True):
-        return ((not require_fresh or self.fresh("command", 0.8)) and self.commands is not None
+        # V5.3: no /cmd_vel received yet means no motion command is active.
+        # Previously a fresh helper process (elevator-continue) failed ensure_idle
+        # with "未确认零速度" even after wait_stopped passed.
+        if self.commands is None:
+            return not require_fresh
+        return ((not require_fresh or self.fresh("command", 0.8))
                 and all(math.isfinite(v) and abs(v) <= 1e-3 for v in self.commands))
 
     def active_goals(self, except_id=None):
@@ -381,6 +387,106 @@ def ensure_idle(node):
         raise RuntimeError('地图定位不可用')
 
 
+def poll_key():
+    """Return one pending non-blocking stdin line, or None when no TTY/input."""
+    if not sys.stdin.isatty():
+        return None
+    if not select.select([sys.stdin], [], [], 0)[0]:
+        return None
+    line = sys.stdin.readline()
+    return line.strip() if line else ''
+
+
+def direct_move(node, forward=0.0, left=0.0, speed=0.12, timeout=None):
+    """Closed-loop bounded straight move on /cmd_vel (bridge) using /ODOM feedback."""
+    distance = math.hypot(forward, left)
+    if distance <= 1e-6:
+        return dict(forward=0.0, left=0.0, distance=0.0)
+    if not node.fresh('odom', node.config['freshness_seconds']) or node.odom['frame'] != node.config['frame']:
+        raise RuntimeError('地图定位不可用，未执行直接移动')
+    if node.active_goals():
+        raise RuntimeError('存在活动导航目标，请先取消导航再直接移动')
+    if not node.zero_command(require_fresh=False):
+        raise RuntimeError('当前速度指令非零，未执行直接移动：{}'.format(node.commands))
+    start = dict(node.odom)
+    yaw = start['yaw']
+    tx = start['x'] + forward * math.cos(yaw) - left * math.sin(yaw)
+    ty = start['y'] + forward * math.sin(yaw) + left * math.cos(yaw)
+    speed = max(0.05, min(0.30, float(speed)))
+    if timeout is None:
+        timeout = max(4.0, distance / speed * 2.5 + 3.0)
+    pub = node.create_publisher(Twist, node.config['command_topic'], 10)
+    stop = Twist()
+    moved = False
+    try:
+        end = time.monotonic() + 2.0
+        while pub.get_subscription_count() < 1 and time.monotonic() < end:
+            node.spin(0.05)
+        if pub.get_subscription_count() < 1:
+            raise RuntimeError('{} 无订阅者（速度桥未启动）'.format(node.config['command_topic']))
+        print('[直接移动] 开始：{} 前 {:.2f} m、左 {:.2f} m，限速 {:.2f} m/s；'
+              '起定位 ({:.3f}, {:.3f}) 航向 {:.1f}°'.format(
+                  node.config['command_topic'], forward, left, speed,
+                  start['x'], start['y'], math.degrees(yaw)), flush=True)
+        deadline = time.monotonic() + timeout
+        next_send = 0.0
+        while time.monotonic() < deadline:
+            if node.stop_requested:
+                break
+            now = time.monotonic()
+            if now >= next_send:
+                dx, dy = tx - node.odom['x'], ty - node.odom['y']
+                remaining = math.hypot(dx, dy)
+                if remaining <= 0.015:
+                    break
+                ex = math.cos(yaw) * dx + math.sin(yaw) * dy
+                ey = -math.sin(yaw) * dx + math.cos(yaw) * dy
+                mag = min(speed, max(0.04, remaining * 1.2))
+                vx = max(-0.30, min(0.30, ex / remaining * mag))
+                vy = max(-0.20, min(0.20, ey / remaining * mag))
+                message = Twist()
+                message.linear.x = vx
+                message.linear.y = vy
+                yaw_error = angle_difference(yaw, node.odom['yaw'])
+                message.angular.z = max(-0.15, min(0.15, 0.8 * yaw_error))
+                pub.publish(message)
+                moved = True
+                next_send = now + 0.05
+            node.spin(0.01)
+    finally:
+        try:
+            for _ in range(8):
+                pub.publish(stop)
+                node.spin(0.05)
+            if moved:
+                until = time.monotonic() + 1.5
+                while time.monotonic() < until:
+                    node.spin(0.05)
+                    if node.odom['speed'] <= 0.03 and node.zero_command(require_fresh=False):
+                        break
+        finally:
+            node.destroy_publisher(pub)
+    final = dict(node.odom)
+    mx, my = final['x'] - start['x'], final['y'] - start['y']
+    actual_forward = math.cos(yaw) * mx + math.sin(yaw) * my
+    actual_left = -math.sin(yaw) * mx + math.cos(yaw) * my
+    print('[直接移动] 结束：计划前 {:.2f} m、左 {:.2f} m；实际前 {:.3f} m、左 {:.3f} m，'
+          '位移 {:.3f} m，末速度 {:.3f} m/s'.format(
+              forward, left, actual_forward, actual_left, math.hypot(actual_forward, actual_left),
+              final['speed']), flush=True)
+    return dict(forward=actual_forward, left=actual_left,
+                distance=math.hypot(actual_forward, actual_left), speed=final['speed'])
+
+
+def cancel_active_goal(node):
+    """Cancel every active navigation goal through the planner service and settle."""
+    cancel_navigation(node)
+    deadline = time.monotonic() + 8.0
+    while time.monotonic() < deadline and node.active_goals():
+        node.spin(0.05)
+    node.wait_stopped(timeout=5.0)
+
+
 def request_arm(node, anchor, floor=False):
     deadline = time.monotonic() + node.config['arm_timeout']
     with socket.socket(socket.AF_UNIX) as link:
@@ -435,9 +541,9 @@ def navigate(node, config, goal, index):
     own_id = bytes(handle.goal_id.uuid)
     result = handle.get_result_async()
     deadline = time.monotonic() + config['goal_timeout']
-    near_deadline = None
     next_report = 0.
     canceled = False
+    node.nav_aborted_key = None
     try:
         while not result.done():
             node.spin(.03)
@@ -451,17 +557,19 @@ def navigate(node, config, goal, index):
                     raise RuntimeError('导航数据断流：' + key)
             if result.done():
                 break
-            distance = math.hypot(node.odom['x'] - goal['x'], node.odom['y'] - goal['y'])
             if now >= next_report:
                 print('Goal {}：{}'.format(index, offset_text(goal, node.odom)), flush=True)
                 next_report = now + 3
-            # Latch once: distance jitter must not repeatedly restart the timer.
-            if index in (2, 3) and near_deadline is None and distance <= config['near_goal_distance']:
-                near_deadline = now + config['near_goal_timeout']
-                print('[近点] 进入 {:.2f} m 范围，最多再等 {:.1f} 秒。'.format(
-                    config['near_goal_distance'], config['near_goal_timeout']), flush=True)
-            if near_deadline is not None and now >= near_deadline:
-                print('[近点超时] 正在取消本次自主目标，停车确认前请勿遥控。', flush=True)
+            # V5.3: 取消 0.10 m / 10 s 自动取消，持续导航直到到达或人工打断。
+            pressed = poll_key()
+            if index == 2 and pressed == '0':
+                print('[人工接管] 收到 0：取消自主导航，停稳后请遥控调整，再按 1 执行按键。', flush=True)
+                node.nav_aborted_key = '0'
+                canceled = cancel_owned_goal(node, handle, result) == 5
+                break
+            if index == 3 and pressed == '2':
+                print('[第三点] 收到 2：退出导航，停稳后直接写死左移，进入门检测。', flush=True)
+                node.nav_aborted_key = '2'
                 canceled = cancel_owned_goal(node, handle, result) == 5
                 break
     except BaseException:
@@ -498,7 +606,34 @@ def in_target(pose, goal, limits):
             and abs(angle_difference(pose['yaw'], yaw_of(goal['quaternion']))) <= limits['yaw_tolerance'])
 
 
-def run_sequence(node, config, preflight=True, confirm=manual_confirm, press=request_arm, watch=None):
+def third_choice(node, config):
+    """After the arm press: 1 = navigate to third point, 2 = direct left move."""
+    if not sys.stdin.isatty():
+        raise RuntimeError('无交互终端，停止任务')
+    termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    third = config['third']
+    print('[第三点选择] 1=正常导航左移 {:.2f} m（导航中可按 2 退出）；'
+          '2=退出导航，直接写死左移 {:.2f} m 后进入门检测。请输入 1 或 2 并回车：'.format(
+              third['left_offset_m'], third['fallback_left_m']), flush=True)
+    while True:
+        node.spin(.05)
+        if node.stop_requested:
+            raise RuntimeError('已取消当前任务')
+        if not select.select([sys.stdin], [], [], 0)[0]:
+            continue
+        line = sys.stdin.readline()
+        if not line:
+            raise RuntimeError('输入结束，停止任务')
+        value = line.strip()
+        if value == '1':
+            return 'nav'
+        if value == '2':
+            return 'direct'
+        print('请输入 1 或 2 并回车。', flush=True)
+
+
+def run_sequence(node, config, preflight=True, confirm=manual_confirm, press=request_arm, watch=None,
+                 choose=None, move=None):
     validate_door(config['door'])
     first, second = config['goals']
     if preflight:
@@ -518,7 +653,6 @@ def run_sequence(node, config, preflight=True, confirm=manual_confirm, press=req
     if any(not node.fresh(k) for k in ('imu', 'lidar', 'obstacles')):
         raise RuntimeError('传感器数据已过期，未按键')
     anchor = dict(node.odom)
-    goal = third_goal(config, anchor)
     press(node, anchor)
     if preflight:
         node.mission_preflight()
@@ -529,18 +663,36 @@ def run_sequence(node, config, preflight=True, confirm=manual_confirm, press=req
             or abs(angle_difference(node.odom['yaw'], anchor['yaw'])) > .15):
         raise RuntimeError('按键后位姿发生变化，请人工检查，未发第三点')
     limits = dict(config, **config['third'])
-    print('[第三点] 以核验位置 ({:.3f}, {:.3f}) 为基准，向左 {:.2f} m。'.format(
-        anchor['x'], anchor['y'], limits['left_offset_m']), flush=True)
-    navigate(node, limits, goal, 3)
-    if not in_target(node.odom, goal, limits):
-        if not confirm(node, goal, '[第三点] 停车位置未达精度，请人工微调。', third=True):
-            return 0
-    node.wait_stopped(goal, limits=limits, timeout=limits['verification_timeout'])
-    print('[第三点到位] 已通过 5 cm 验收。', flush=True)
+    direct = (move or direct_move)
+    action = (choose or third_choice)(node, config)
+    if action == 'direct':
+        print('[第三点] 选择 2：退出导航，直接写死向左 {:.2f} m。'.format(limits['fallback_left_m']), flush=True)
+        direct(node, forward=0.0, left=limits['fallback_left_m'], speed=limits['direct_speed'])
+        node.wait_stopped()
+        ensure_idle(node)
+        print('[第三点到位] 写死左移完成。', flush=True)
+    else:
+        goal = third_goal(config, anchor)
+        print('[第三点] 以核验位置 ({:.3f}, {:.3f}) 为基准，向左 {:.2f} m（导航中可按 2 切换写死左移）。'.format(
+            anchor['x'], anchor['y'], limits['left_offset_m']), flush=True)
+        navigate(node, limits, goal, 3)
+        if getattr(node, 'nav_aborted_key', None) == '2':
+            print('[第三点] 已退出导航，直接写死向左 {:.2f} m。'.format(limits['fallback_left_m']), flush=True)
+            ensure_idle(node)
+            direct(node, forward=0.0, left=limits['fallback_left_m'], speed=limits['direct_speed'])
+            node.wait_stopped()
+            ensure_idle(node)
+            print('[第三点到位] 写死左移完成。', flush=True)
+        else:
+            if not in_target(node.odom, goal, limits):
+                if not confirm(node, goal, '[第三点] 停车位置未达精度，请人工微调。', third=True):
+                    return 0
+            node.wait_stopped(goal, limits=limits, timeout=limits['verification_timeout'])
+            print('[第三点到位] 已通过 5 cm 验收。', flush=True)
     return (watch or watch_door)(node, config, dict(node.odom))
 
 
-def continue_from_button(node, config, confirm=None, watch=None):
+def continue_from_button(node, config, confirm=None, watch=None, choose=None, move=None):
     """Resume after the operator verifies the call button and arm is clear."""
     if confirm is None:
         confirm = manual_confirm
@@ -551,15 +703,38 @@ def continue_from_button(node, config, confirm=None, watch=None):
     ensure_idle(node)
     anchor = dict(node.odom)
     limits = dict(config, **config['third'])
-    goal = third_goal(config, anchor)
-    print('[恢复流程] 人工确认按键已完成；从当前位姿向左 {:.2f} m。'.format(
-        limits['left_offset_m']), flush=True)
-    navigate(node, limits, goal, 3)
-    if not in_target(node.odom, goal, limits):
-        if not confirm(node, goal, '[门口] 横移未在 5 cm 内，请人工调整并松杆。', third=True):
-            return 0
-    node.wait_stopped(goal, limits=limits, timeout=limits['verification_timeout'])
-    print('[门口] 横移到位，开始持续检测电梯门。', flush=True)
+    direct = move or direct_move
+    action = (choose or third_choice)(node, config)
+    done = False
+    if action == 'direct':
+        print('[恢复流程] 人工选择 2：退出导航，直接写死向左 {:.2f} m。'.format(
+            limits['fallback_left_m']), flush=True)
+        direct(node, forward=0.0, left=limits['fallback_left_m'], speed=limits['direct_speed'])
+        node.wait_stopped()
+        ensure_idle(node)
+        done = True
+    else:
+        goal = third_goal(config, anchor)
+        print('[恢复流程] 人工确认按键已完成；从当前位姿向左 {:.2f} m（导航中可按 2 切换写死左移）。'.format(
+            limits['left_offset_m']), flush=True)
+        navigate(node, limits, goal, 3)
+        if getattr(node, 'nav_aborted_key', None) == '2':
+            print('[恢复流程] 收到 2：退出导航，直接写死向左 {:.2f} m。'.format(
+                limits['fallback_left_m']), flush=True)
+            ensure_idle(node)
+            direct(node, forward=0.0, left=limits['fallback_left_m'], speed=limits['direct_speed'])
+            node.wait_stopped()
+            ensure_idle(node)
+            done = True
+        else:
+            if not in_target(node.odom, goal, limits):
+                if not confirm(node, goal, '[门口] 横移未在 5 cm 内，请人工调整并松杆。', third=True):
+                    return 0
+            node.wait_stopped(goal, limits=limits, timeout=limits['verification_timeout'])
+    if done:
+        print('[门口] 写死左移完成，开始持续检测电梯门。', flush=True)
+    else:
+        print('[门口] 横移到位，开始持续检测电梯门。', flush=True)
     return watch(node, config, dict(node.odom))
 
 
@@ -569,12 +744,9 @@ def watch_door(node, config, anchor=None):
     open_since = None
 
     def guard():
-        if anchor is None:
-            return
-        ensure_idle(node)
-        if (math.hypot(node.odom['x'] - anchor['x'], node.odom['y'] - anchor['y']) > .15
-                or abs(angle_difference(node.odom['yaw'], anchor['yaw'])) > .2):
-            raise RuntimeError('监测站位已改变，结束监测')
+        # V5.3: 遥控器微调站位不再终止门检测；只响应明确的停止请求。
+        if node.stop_requested:
+            raise RuntimeError('已取消电梯门检测')
 
     print('[门监测] 持续检测，不自动进梯。Ctrl+C 返回终端。', flush=True)
     try:
@@ -589,9 +761,11 @@ def watch_door(node, config, anchor=None):
                     ensure_idle(node)
                     base = dict(node.odom)
                     yaw = base['yaw']
+                    entry_m = config['third'].get('entry_forward_m', 1.20)
+                    print('[门监测] 进梯前进 {:.2f} m。'.format(entry_m), flush=True)
                     forward = dict(name='elevator_entry_forward',
-                                   x=base['x'] + .50 * math.cos(yaw),
-                                   y=base['y'] + .50 * math.sin(yaw), z=config['goals'][1]['z'],
+                                   x=base['x'] + entry_m * math.cos(yaw),
+                                   y=base['y'] + entry_m * math.sin(yaw), z=config['goals'][1]['z'],
                                    quaternion=[0., 0., math.sin(yaw/2), math.cos(yaw/2)])
                     navigate(node, config, forward, 4)
                     right_yaw = yaw - math.pi / 2
@@ -619,9 +793,13 @@ def watch_door(node, config, anchor=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["probe", "preflight", "mission", "continue", "watch", "door", "check", "cancel"])
+    parser.add_argument("command", choices=["probe", "preflight", "mission", "continue", "watch", "door", "check", "cancel", "move"])
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--timeout", type=float, default=5)
+    parser.add_argument("--direction", choices=["forward", "back", "left", "right"], default="forward")
+    parser.add_argument("--distance", type=float, default=0.5)
+    parser.add_argument("--speed", type=float, default=0.12)
+    parser.add_argument("--cancel-nav", action="store_true", help="先取消活动导航目标，再直接移动")
     args = parser.parse_args()
     config = json.loads((HERE / "mission.json").read_text())
     validate_config(config)
@@ -629,14 +807,19 @@ def main():
         validate_door(config['door'])
     if args.command == "mission" and not args.execute:
         print(json.dumps(config, indent=2))
-        print('[预览] 两点导航(第2点 3 cm 容差，前进 6 cm；10 s 未达转人工) → 人工 0/1 → DOWN 外呼 → '
-              '从确认位左移 0.50 m → 持续监测(连续 OPEN 3 s 后进梯 0.50 m、右转) → 人工确认 → 3 楼按键。')
+        print('[预览] 两点导航(第2点 3 cm 容差，前移 6 cm；导航中按 0 取消并人工接管) → 人工 1 → '
+              'DOWN 外呼 → 按1 导航左移 0.50 m / 按2 退出导航写死左移 0.60 m/导航中按2 → '
+              '持续监测(4/6 深处即 OPEN，连续 3 s 后进梯 1.20 m、右转) → 人工确认 → 3 楼按键。')
         print('第三点示例（按原第二点估算）：', third_goal(config))
         print("PREVIEW ONLY. To move: ~/go2.sh elevator --execute")
         return 0
     if args.command == 'continue' and not args.execute:
-        print('[预览] 当前停稳位置 → 向左横移 0.50 m → 持续检测，连续 OPEN 3 s → 进梯 0.50 m → 右转 → '
-              '人工确认在轿厢内 → 按 3 楼。')
+        print('[预览] 当前停稳位置 → 向左横移 0.50 m → 持续检测，4/6 深处即 OPEN，连续 3 s → '
+              '进梯 1.20 m → 右转 → 人工确认在轿厢内 → 按 3 楼。')
+        return 0
+    if args.command == 'move' and not args.execute:
+        print('[预览] 直接 {} {:.2f} m，速度上限 {:.2f} m/s{}。实际执行请加 --execute。'.format(
+            args.direction, args.distance, args.speed, '（先取消导航目标）' if args.cancel_nav else ''))
         return 0
     lock = None
     if args.command in ("mission", "continue"):
@@ -678,6 +861,17 @@ def main():
                 raise RuntimeError("Existing /cmd_vel publisher; stop its task before startup")
         elif args.command == "cancel":
             cancel_navigation(node)
+        elif args.command == 'move':
+            if args.distance <= 0 or not math.isfinite(args.distance) or args.speed <= 0:
+                raise RuntimeError('distance/speed 必须为正数')
+            if args.cancel_nav:
+                cancel_active_goal(node)
+            else:
+                node.wait_stopped()
+                ensure_idle(node)
+            forward, left = {'forward': (args.distance, 0.0), 'back': (-args.distance, 0.0),
+                             'left': (0.0, args.distance), 'right': (0.0, -args.distance)}[args.direction]
+            direct_move(node, forward, left, args.speed)
         elif args.command == 'door':
             return 2 if check_door(node) == 'UNKNOWN' else 0
         elif args.command == 'check':

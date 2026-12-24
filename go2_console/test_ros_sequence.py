@@ -27,6 +27,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import PointCloud2, PointField
 
+import ros_ops
 from ros_ops import Observer, run_sequence, watch_door
 from test_door import scene
 
@@ -61,7 +62,7 @@ def server(scenario, report):
         odom_pub.publish(message)
         if scenario != 'stale' or scan.header.stamp.sec == 0:
             scan.header.stamp = message.header.stamp
-        scan.data = opened if len(goals) == 3 else closed
+        scan.data = opened if (len(goals) >= 3 or scenario == 'fallback') else closed
         scan.row_step = len(scan.data)
         scan.width = scan.row_step // scan.point_step
         lidar_pub.publish(scan)
@@ -125,10 +126,10 @@ def test(scenario):
                   goal_timeout=1.5, verification_timeout=.7)
     config['third'].update(goal_timeout=2., verification_timeout=.7, door_watch_interval=.12)
     config['door']['timeout_seconds'] = .4
-    if scenario == 'takeover':
-        config['goal_timeout'] = 15.
+    if scenario in ('takeover', 'manual_exit'):
+        config['goal_timeout'] = 12.
     else:
-        config['near_goal_timeout'] = .35
+        config['goal_timeout'] = 1.5
     with tempfile.TemporaryDirectory(prefix='go2_action_test_') as directory:
         report = str(Path(directory) / 'goals.json')
         log = open(str(Path(directory) / 'server.log'), 'w')
@@ -144,13 +145,15 @@ def test(scenario):
                 node.spin()
             if scenario == 'interrupt_between_goals':
                 node.create_timer(.4, lambda: setattr(node, 'stop_requested', True))
+            original_poll = ros_ops.poll_key
+            if scenario in ('takeover', 'manual_exit'):
+                started = time.monotonic()
+                ros_ops.poll_key = lambda: '0' if time.monotonic() - started > .5 else None
             events = []
 
             def confirm(n, goal, reason, third=False):
                 assert not n.active_goals() and n.zero_command(False)
                 events.append('adjust' if third else ('manual' if '接管' in reason else 'auto'))
-                if scenario == 'takeover':
-                    assert 10.0 <= time.monotonic() - json.loads(Path(report).read_text())[1][2] < 11.5
                 return not third and scenario not in ('exit', 'manual_exit')
 
             def press(n, anchor):
@@ -161,6 +164,13 @@ def test(scenario):
                 if scenario == 'cancel_arm':
                     n.stop_requested = True
 
+            def choose(n, c):
+                return 'direct' if scenario == 'fallback' else 'nav'
+
+            def move(n, forward=0., left=0., speed=.12):
+                events.append('fallback')
+                assert abs(forward) < 1e-9 and abs(left - .60) < 1e-9, (forward, left, speed)
+
             def monitor(n, c, anchor):
                 events.append('watch')
                 n.create_timer(.75, lambda: setattr(n, 'stop_requested', True))
@@ -170,14 +180,17 @@ def test(scenario):
             result = None
             with contextlib.redirect_stdout(transcript):
                 try:
-                    result = run_sequence(node, config, preflight=False, confirm=confirm, press=press, watch=monitor)
+                    result = run_sequence(node, config, preflight=False, confirm=confirm, press=press,
+                                          watch=monitor, choose=choose, move=move)
                 except (RuntimeError, TimeoutError) as exc:
                     print(exc)
+            ros_ops.poll_key = original_poll
             output = transcript.getvalue()
             goals = json.loads(Path(report).read_text())
             expected = {
                 'success': (3, ['auto', 'press', 'watch']), 'takeover': (3, ['manual', 'press', 'watch']),
                 'exit': (2, ['auto']), 'manual_exit': (2, ['manual']), 'third_far': (3, ['auto', 'press', 'adjust']),
+                'fallback': (2, ['auto', 'press', 'fallback', 'watch']),
                 'second_abort': (2, []), 'missing_stop': (2, []), 'arm_failure': (2, ['auto', 'press']), 'cancel_arm': (2, ['auto', 'press']),
                 'stale': (3, ['auto', 'press', 'watch']), 'offset': (3, ['manual', 'press', 'watch']),
                 'cancel_unconfirmed': (2, []), 'third_abort': (3, ['auto', 'press']),
@@ -218,7 +231,7 @@ if __name__ == '__main__':
     if sys.argv[1:2] == ['--server']:
         server(sys.argv[2], sys.argv[3])
     else:
-        for scenario in ('success', 'takeover', 'exit', 'manual_exit', 'third_far', 'arm_failure', 'cancel_arm',
+        for scenario in ('success', 'takeover', 'exit', 'manual_exit', 'third_far', 'fallback', 'arm_failure', 'cancel_arm',
                          'offset', 'cancel_unconfirmed', 'stale', 'third_abort', 'second_abort', 'reject', 'abort',
                          'false_success', 'timeout', 'interrupt_between_goals', 'missing_stop'):
             test(scenario)

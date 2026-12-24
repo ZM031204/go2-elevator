@@ -265,13 +265,18 @@ def elevator(command):
 
 def main():
     parser = argparse.ArgumentParser(description="Go2: navigation, verified DOWN call, door monitoring")
-    parser.add_argument("--version", action="version", version="go2_console V5.2")
-    parser.add_argument("command", choices=["start", "status", "check", "elevator", "elevator-continue", "door", "watch", "cancel", "stop", "logs", "rviz", "record-start", "record-stop", "record-worker"])
+    parser.add_argument("--version", action="version", version="go2_console V5.3")
+    parser.add_argument("command", choices=["start", "status", "check", "elevator", "elevator-continue", "door", "watch", "cancel", "stop", "logs", "rviz", "record-start", "record-stop", "record-worker", "move-test"])
     parser.add_argument("--directory")
     parser.add_argument("--dry-run", action="store_true", help="Start a simulated bridge instead of the real bridge")
     parser.add_argument("--headless", action="store_true", help="SSH check/start without RViz")
     parser.add_argument("--execute", action="store_true", help="Navigate, confirm DOWN press, move left and monitor")
     parser.add_argument("--timeout", type=float, default=60.0, help="Startup readiness deadline (seconds)")
+    parser.add_argument("--direction", choices=["forward", "back", "left", "right"], default="forward",
+                        help="move-test direction")
+    parser.add_argument("--distance", type=float, default=0.5, help="move-test distance in meters")
+    parser.add_argument("--speed", type=float, default=0.12, help="move-test speed limit in m/s")
+    parser.add_argument("--cancel-nav", action="store_true", help="move-test: cancel active navigation first")
     args = parser.parse_args()
     if args.command == "record-worker":
         if not args.directory:
@@ -285,8 +290,10 @@ def main():
         return 0
     if args.command == "record-start":
         return record_start()
-    if args.execute and (args.command not in ('elevator', 'elevator-continue') or args.dry_run):
-        parser.error('--execute 仅可用于 elevator / elevator-continue，不能同时指定 --dry-run')
+    if args.execute and (args.command not in ('elevator', 'elevator-continue', 'move-test') or args.dry_run):
+        parser.error('--execute 仅可用于 elevator / elevator-continue / move-test，不能同时指定 --dry-run')
+    if args.command == 'move-test' and (args.distance <= 0 or args.speed <= 0):
+        parser.error('move-test 的 --distance 与 --speed 必须为正数')
     if args.timeout <= 0:
         parser.error("timeout must be positive")
     running = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", CONTAINER],
@@ -303,6 +310,14 @@ def main():
             return elevator(command)
     elif args.command in ("door", "check", "watch"):
         command = ["python3", INSIDE + "/ros_ops.py", args.command]
+    elif args.command == "move-test":
+        command = ["python3", INSIDE + "/ros_ops.py", "move",
+                   "--direction", args.direction, "--distance", str(args.distance),
+                   "--speed", str(args.speed)]
+        if args.cancel_nav:
+            command.append("--cancel-nav")
+        if args.execute:
+            command.append("--execute")
     elif args.command == "logs":
         command = ["python3", INSIDE + "/stack.py", "logs"]
     else:

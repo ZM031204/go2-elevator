@@ -25,6 +25,9 @@ struct PlannerConfig
   double obstacle_height_threshold{0.10};
   double goal_in_obstacle_distance{0.25};
   double goal_in_obstacle_z{0.5};
+  // V5.3: 终点常贴近电梯按钮墙/门框，原 0.25 m 点云否决会让狗在终点前原地不动。
+  // 关闭后仍保留局部轨迹碰撞检查和可达性约束，仅不再用点云否决终点。
+  bool enable_goal_in_obstacle_check{true};
   int point_per_path_threshold{1};
 
   double grid_size{0.05};
@@ -103,6 +106,11 @@ struct PlannerConfig
   double direct_min_yaw{0.7};
   double direct_min_x{0.25};
   double direct_min_y{0.25};
+  // V5.3: 终点 0.6 m 内直接微调的最小速度单独配置，3 cm 容差下避免 0.25 m/s 过冲。
+  double fine_tune_min_x{0.08};
+  double fine_tune_min_y{0.08};
+  // V5.3: 终点微调阶段若全部候选轨迹都因贴近墙面被判碰撞，仍允许直接微调收敛。
+  bool fine_tune_fallback_without_path{true};
   double planner_min_yaw{0.25};
   double planner_min_x{0.25};
   double planner_min_y{0.25};
