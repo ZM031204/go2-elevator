@@ -30,6 +30,8 @@ from typing import Any, Optional
 
 import numpy as np
 
+from .preview_stream import DEFAULT_PREVIEW_PORT, PreviewHTTPServer
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -240,6 +242,8 @@ class VisionDaemonServer:
         preload_yolo: bool = False,
         idle_timeout_s: float = DEFAULT_IDLE_TIMEOUT_S,
         detector_factory: Any = None,
+        enable_preview: bool = True,
+        preview_port: int = DEFAULT_PREVIEW_PORT,
     ) -> None:
         self.socket_path = str(socket_path)
         self.config_path = Path(config_path)
@@ -249,6 +253,8 @@ class VisionDaemonServer:
         self.preload_yolo = bool(preload_yolo)
         self.idle_timeout_s = max(1.0, float(idle_timeout_s))
         self._detector_factory = detector_factory
+        self.enable_preview = bool(enable_preview)
+        self.preview_port = int(preview_port)
 
         self._started_at = time.monotonic()
         self._last_activity = self._started_at
@@ -263,6 +269,7 @@ class VisionDaemonServer:
         self._ocr_load_s: Optional[float] = None
         self._yolo_load_s: Optional[float] = None
         self._server_sock: Optional[socket.socket] = None
+        self._preview_server: Optional[PreviewHTTPServer] = None
         self._requests_handled = 0
 
     def _init_models(self) -> None:
@@ -323,6 +330,7 @@ class VisionDaemonServer:
                 print(f"[VisionDaemon] YOLO prewarm failed: {self._yolo_error}", file=sys.stderr, flush=True)
 
     def _status_payload(self) -> dict[str, Any]:
+        preview_running = bool(self._preview_server is not None and self._preview_server.running)
         return {
             "ok": True,
             "pid": os.getpid(),
@@ -334,6 +342,9 @@ class VisionDaemonServer:
             "yolo_error": self._yolo_error,
             "yolo_load_s": self._yolo_load_s,
             "backend": getattr(self._panel, "backend_info", {}) if self._panel is not None else {},
+            "preview_running": preview_running,
+            "preview_port": self._preview_server.bound_port if preview_running and self._preview_server is not None else 0,
+            "preview_urls": list(self._preview_server.urls) if preview_running and self._preview_server is not None else [],
             "uptime_s": round(time.monotonic() - self._started_at, 2),
             "idle_s": round(time.monotonic() - self._last_activity, 2),
             "idle_timeout_s": self.idle_timeout_s,
@@ -362,6 +373,22 @@ class VisionDaemonServer:
             if op == "shutdown":
                 _send_packet(conn, {"ok": True, "stopping": True, "pid": os.getpid()})
                 self._stop_event.set()
+                return
+
+            if op == "publish_preview":
+                if self._preview_server is None or not self._preview_server.running:
+                    _send_packet(conn, {"ok": False, "error": "preview server not running"})
+                    return
+                seq = self._preview_server.hub.update(payload, req.get("meta"))
+                _send_packet(
+                    conn,
+                    {
+                        "ok": True,
+                        "seq": seq,
+                        "preview_port": self._preview_server.bound_port,
+                        "preview_urls": list(self._preview_server.urls),
+                    },
+                )
                 return
 
             if op == "reset_panel":
@@ -428,6 +455,22 @@ class VisionDaemonServer:
         srv.settimeout(0.5)
         self._server_sock = srv
 
+        if self.enable_preview:
+            preview = PreviewHTTPServer(port=self.preview_port)
+            if preview.start():
+                self._preview_server = preview
+                print(
+                    f"[VisionDaemon] Live preview HTTP server on port {preview.bound_port}: {', '.join(preview.urls)}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            else:
+                print(
+                    f"[VisionDaemon] Preview HTTP port {self.preview_port} unavailable; continuing without preview.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
         init_thread = threading.Thread(target=self._init_models, name="vision-daemon-init", daemon=True)
         init_thread.start()
 
@@ -453,6 +496,12 @@ class VisionDaemonServer:
                 except Exception as exc:
                     print(f"[VisionDaemon] Unhandled client error: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
         finally:
+            if self._preview_server is not None:
+                try:
+                    self._preview_server.stop()
+                except Exception:
+                    pass
+                self._preview_server = None
             try:
                 srv.close()
             except Exception:
@@ -499,12 +548,21 @@ class VisionDaemonClient:
         ocr_engine: Optional[Path] = None,
         preload_yolo: bool = False,
         idle_timeout_s: float = DEFAULT_IDLE_TIMEOUT_S,
+        enable_preview: bool = True,
+        preview_port: int = DEFAULT_PREVIEW_PORT,
         python_exe: Optional[str] = None,
     ) -> dict[str, Any]:
         """Ensure background vision daemon is running without blocking for model load."""
         status = self.ping(timeout_s=0.4)
         if status is not None:
-            return {"started_new": False, "already_running": True, "ocr_ready": bool(status.get("ocr_ready")), "pid": status.get("pid")}
+            return {
+                "started_new": False,
+                "already_running": True,
+                "ocr_ready": bool(status.get("ocr_ready")),
+                "pid": status.get("pid"),
+                "preview_port": status.get("preview_port", 0),
+                "preview_urls": status.get("preview_urls", []),
+            }
 
         cmd = [
             python_exe or sys.executable,
@@ -519,7 +577,11 @@ class VisionDaemonClient:
             str(workflow_path),
             "--idle-timeout",
             str(float(idle_timeout_s)),
+            "--preview-port",
+            str(int(preview_port)),
         ]
+        if not enable_preview:
+            cmd.append("--no-preview")
         if ocr_device:
             cmd.extend(["--ocr-device", str(ocr_device)])
         if ocr_engine is not None:
@@ -592,6 +654,26 @@ class VisionDaemonClient:
             raise RuntimeError(resp.get("error", "process_panel failed"))
         return deserialize_frame_result(resp["result"])
 
+    def publish_preview(
+        self,
+        jpeg_bytes: bytes,
+        meta: Optional[dict[str, Any]] = None,
+        *,
+        timeout_s: float = 0.25,
+    ) -> Optional[dict[str, Any]]:
+        """Best-effort push of a compressed preview JPEG frame to the daemon HTTP server."""
+        if not jpeg_bytes:
+            return None
+        try:
+            resp = self._call(
+                {"op": "publish_preview", "meta": dict(meta or {})},
+                payload=jpeg_bytes,
+                timeout_s=timeout_s,
+            )
+            return resp if resp.get("ok") else None
+        except Exception:
+            return None
+
     def shutdown(self, timeout_s: float = 3.0) -> bool:
         try:
             resp = self._call({"op": "shutdown"}, timeout_s=timeout_s)
@@ -613,6 +695,8 @@ def _parse_cli(argv: Optional[list[str]] = None) -> argparse.Namespace:
         sp.add_argument("--ocr-engine", type=Path, default=None)
         sp.add_argument("--preload-yolo", action="store_true")
         sp.add_argument("--idle-timeout", type=float, default=DEFAULT_IDLE_TIMEOUT_S)
+        sp.add_argument("--preview-port", type=int, default=DEFAULT_PREVIEW_PORT)
+        sp.add_argument("--no-preview", action="store_true")
         if name == "start":
             sp.add_argument("--wait-ready", action="store_true")
 
@@ -634,6 +718,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             ocr_engine=args.ocr_engine,
             preload_yolo=args.preload_yolo,
             idle_timeout_s=args.idle_timeout,
+            enable_preview=not args.no_preview,
+            preview_port=args.preview_port,
         )
 
         def _handle_sig(_signum, _frame):
@@ -652,6 +738,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             ocr_engine=args.ocr_engine,
             preload_yolo=args.preload_yolo,
             idle_timeout_s=args.idle_timeout,
+            enable_preview=not args.no_preview,
+            preview_port=args.preview_port,
         )
         if args.wait_ready:
             st = client.wait_ocr_ready(timeout_s=30.0)

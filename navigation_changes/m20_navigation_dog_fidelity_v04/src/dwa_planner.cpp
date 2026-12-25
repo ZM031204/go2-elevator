@@ -282,63 +282,76 @@ int DwaPlanner::pathScoreAndSelect(PathData * data, int)
   const Pose2D goal_base = globalToBase(local_goal_global_);
   const std::size_t n = library_->trajectories().size();
 
-  // The binary performs the initial selection plus at most 100 re-selections.
-  for (int retry = 0; retry <= 100; ++retry) {
-    int best_id = -1;
-    double best_score = std::numeric_limits<double>::infinity();
-    for (std::size_t i = 0; i < n; ++i) {
-      if (data->path_penalty[i] >= config_.point_per_path_threshold) {continue;}
-      // V5.1: 正常路径跟踪阶段禁用大幅横移模板，避免直行时横向蟹行；
-      // 终点 0.6 m 内由 CmdCalculate 的微调分支负责横移(如第三点左移 0.5 m)。
-      if (std::abs(library_->trajectories()[i].velocity.y) > config_.max_lateral_speed_track + 1e-6) {continue;}
-      const double score = pathScore(library_->trajectories()[i], i, *data, goal_base);
-      if (score < best_score) {best_score = score; best_id = static_cast<int>(i);}
-    }
-    if (best_id < 0) {return -1;}
+  // V5.4 两级选轨：
+  // Pass 1 仍优先限制 |vy| <= max_lateral_speed_track（保持直道不蟹行）；
+  // 仅当 Pass 1 在窄拐角下全部不可行（原版会退化为 1101 kNoFeasiblePath 零速卡死）时，
+  // Pass 2 自动放开 |vy| 限制至完整轨迹库（同时保留 Pass 1 已判定碰撞的标记，避免重复检查）。
+  const bool allow_lateral_fallback = config_.max_lateral_speed_track + 1e-6 < config_.max_speed_y;
+  const int max_passes = allow_lateral_fallback ? 2 : 1;
 
-    if (!config_.enable_path_hysteresis) {
-      if (judgePath(best_id)) {
-        selected_score_ = best_score;
-        previous_selected_path_ = best_id;
-        return best_id;
+  for (int pass = 0; pass < max_passes; ++pass) {
+    const bool enforce_lateral_cap = (pass == 0);
+    // The binary performs the initial selection plus at most 100 re-selections.
+    for (int retry = 0; retry <= 100; ++retry) {
+      int best_id = -1;
+      double best_score = std::numeric_limits<double>::infinity();
+      for (std::size_t i = 0; i < n; ++i) {
+        if (data->path_penalty[i] >= config_.point_per_path_threshold) {continue;}
+        // V5.1/V5.4: Pass 1 限制横向速度避免直行蟹行；Pass 2 仅在窄拐角无可行轨时兜底启用。
+        if (enforce_lateral_cap &&
+          std::abs(library_->trajectories()[i].velocity.y) > config_.max_lateral_speed_track + 1e-6)
+        {
+          continue;
+        }
+        const double score = pathScore(library_->trajectories()[i], i, *data, goal_base);
+        if (score < best_score) {best_score = score; best_id = static_cast<int>(i);}
       }
-    } else if (config_.strict_binary_path_hysteresis) {
-      // Experimental persistent interpretation of the comparison block found
-      // in V3.0.14.  The shipped dog binary resets its saved id/score at every
-      // pathScoreAndSelect() entry, so this branch is not active dog runtime
-      // behavior and remains disabled by default.
-      if (judgePath(best_id)) {
+      if (best_id < 0) {break;}
+
+      if (!config_.enable_path_hysteresis) {
+        if (judgePath(best_id)) {
+          selected_score_ = best_score;
+          previous_selected_path_ = best_id;
+          return best_id;
+        }
+      } else if (config_.strict_binary_path_hysteresis) {
+        // Experimental persistent interpretation of the comparison block found
+        // in V3.0.14.  The shipped dog binary resets its saved id/score at every
+        // pathScoreAndSelect() entry, so this branch is not active dog runtime
+        // behavior and remains disabled by default.
+        if (judgePath(best_id)) {
+          if (previous_selected_path_ >= 0 &&
+            static_cast<std::size_t>(previous_selected_path_) < n &&
+            shouldRestorePreviousPathBinary(
+              retry, best_id, best_score, previous_selected_path_, selected_score_))
+          {
+            return previous_selected_path_;
+          }
+          selected_score_ = best_score;
+          previous_selected_path_ = best_id;
+          return best_id;
+        }
+      } else {
+        // Safer optional behavior: rescore the old path against the current goal
+        // and map, then validate the final selection in this cycle.
         if (previous_selected_path_ >= 0 &&
           static_cast<std::size_t>(previous_selected_path_) < n &&
-          shouldRestorePreviousPathBinary(
-            retry, best_id, best_score, previous_selected_path_, selected_score_))
+          data->path_penalty[static_cast<std::size_t>(previous_selected_path_)] < config_.point_per_path_threshold)
         {
-          return previous_selected_path_;
+          const std::size_t pi = static_cast<std::size_t>(previous_selected_path_);
+          const double old_score = pathScore(library_->trajectories()[pi], pi, *data, goal_base);
+          if (old_score <= best_score + 0.3) {best_id = previous_selected_path_; best_score = old_score;}
         }
-        selected_score_ = best_score;
-        previous_selected_path_ = best_id;
-        return best_id;
+        if (judgePath(best_id)) {
+          selected_score_ = best_score;
+          previous_selected_path_ = best_id;
+          return best_id;
+        }
       }
-    } else {
-      // Safer optional behavior: rescore the old path against the current goal
-      // and map, then validate the final selection in this cycle.
-      if (previous_selected_path_ >= 0 &&
-        static_cast<std::size_t>(previous_selected_path_) < n &&
-        data->path_penalty[static_cast<std::size_t>(previous_selected_path_)] < config_.point_per_path_threshold)
-      {
-        const std::size_t pi = static_cast<std::size_t>(previous_selected_path_);
-        const double old_score = pathScore(library_->trajectories()[pi], pi, *data, goal_base);
-        if (old_score <= best_score + 0.3) {best_id = previous_selected_path_; best_score = old_score;}
-      }
-      if (judgePath(best_id)) {
-        selected_score_ = best_score;
-        previous_selected_path_ = best_id;
-        return best_id;
-      }
+      // Recovered retry behavior marks failed selected path with 10 then reselects.
+      ++judge_path_rejected_;
+      data->path_penalty[static_cast<std::size_t>(best_id)] = 10;
     }
-    // Recovered retry behavior marks failed selected path with 10 then reselects.
-    ++judge_path_rejected_;
-    data->path_penalty[static_cast<std::size_t>(best_id)] = 10;
   }
   return -1;
 }
@@ -745,6 +758,35 @@ DwaRunResult DwaPlanner::runDWA(int mode)
       result.command_ms = 0.0;
       result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
       return result;
+    }
+    // V5.4: 窄拐角脱困兜底——两级选轨均无可行轨迹时，若局部目标相对机身存在明显偏角
+    // (|bearing| > 0.25 rad)，在 judgeRotate 确认旋转安全的前提下原地转向对准局部目标，
+    // 使下一周期直行/小弧线轨迹恢复可行，避免在拐角持续 1101 (kNoFeasiblePath) 零速卡死。
+    const double bearing = std::atan2(goal_base.y, goal_base.x);
+    if (fine_distance > config_.xy_tolerance && std::abs(bearing) > 0.25) {
+      const double min_escape_yaw = std::max(config_.planner_min_yaw, 0.35);
+      const double max_escape_yaw = std::min(config_.max_theta, 0.65);
+      double yaw_cmd = clampValue(config_.turn_yaw_kp * bearing, -max_escape_yaw, max_escape_yaw);
+      if (std::abs(yaw_cmd) < min_escape_yaw) {
+        yaw_cmd = std::copysign(min_escape_yaw, bearing);
+      }
+      yaw_cmd = clampValue(yaw_cmd, -config_.max_theta, config_.max_theta);
+      if (judgeRotate(yaw_cmd)) {
+        geometry_msgs::msg::Twist cmd;
+        cmd.angular.z = yaw_cmd;
+        cmdVelLimit(cmd, mode);
+        result.command = cmd;
+        result.status = PlannerStatus::kRunning;
+        result.success = true;
+        result.command_ms = 0.0;
+        if (config_.publish_debug) {
+          const auto visualization_begin = std::chrono::steady_clock::now();
+          result.free_paths = dataVisualization(*data);
+          result.visualization_ms = elapsedMilliseconds(visualization_begin, std::chrono::steady_clock::now());
+        }
+        result.total_ms = elapsedMilliseconds(total_begin, std::chrono::steady_clock::now());
+        return result;
+      }
     }
     result.status = PlannerStatus::kNoFeasiblePath;
     const auto visualization_begin = std::chrono::steady_clock::now();

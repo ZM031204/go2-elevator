@@ -106,9 +106,9 @@ struct PlannerConfig
   double direct_min_yaw{0.7};
   double direct_min_x{0.25};
   double direct_min_y{0.25};
-  // V5.3: 终点 0.6 m 内直接微调的最小速度单独配置，3 cm 容差下避免 0.25 m/s 过冲。
-  double fine_tune_min_x{0.08};
-  double fine_tune_min_y{0.08};
+  // V5.4: 终点微调最小速度回退至与原版 dl_min_x/y 一致，避免 0.08 m/s 掉进 Go2 起步死区。
+  double fine_tune_min_x{0.25};
+  double fine_tune_min_y{0.30};
   // V5.3: 终点微调阶段若全部候选轨迹都因贴近墙面被判碰撞，仍允许直接微调收敛。
   bool fine_tune_fallback_without_path{true};
   double planner_min_yaw{0.25};

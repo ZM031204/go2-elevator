@@ -1,12 +1,16 @@
 """Unitree GO2 standing-lock (`StandUp`) & unlock (`BalanceStand`) controller.
 
-V5.2 (2026-12-24): DDS discovery/retry fix in the ros2_docker helper; removed
-the V5.1 StandUp fallback (never send a stance change after a failed StopMove).
-
-Used by standalone arm manipulation skills (`arm_press_elevator_call`,
-`arm_press_elevator_floor`) so the quadruped locks its leg joints into a rigid
-standing posture BEFORE the arm moves/measures/presses, and releases back to
-active `BalanceStand` ONLY AFTER the arm has homed to 0° and locked.
+V5.4 (2026-12-24):
+- Merges V5.2 dual-endpoint DDS discovery wait (`request_subs >= 1` AND
+  `response_pubs >= 1` settled for 0.25 s).
+- Allocates a fresh monotonically increasing `req_id` on every 0.5 s resend
+  (matching any `id in sent_ids`) so Go2 never silently deduplicates/ignores
+  resent requests after an initial DDS race.
+- Makes `StopMove(1003)` best-effort by default (`require_stop_move_ack=False`):
+  on StopMove timeout/rejection (e.g. already stationary/idle), logs a warning
+  and proceeds to `StandUp(1004)` — which STILL strictly aborts before starting
+  the arm if Go2 rejects/fails `StandUp`. Pass `require_stop_move_ack=True`
+  (`--strict-stop-move`) to restore strict StopMove gating.
 
 Supported transports:
 - `ros2_docker` (default on Jetson NX with running `ros2_foxy` container):
@@ -40,13 +44,9 @@ DEFAULT_DOCKER_CONTAINER = os.environ.get("REBOT_GO2_DOCKER_CONTAINER", "ros2_fo
 DEFAULT_ROS_SETUP = os.environ.get("REBOT_GO2_ROS_SETUP", "/ros2_ws/go2_sensor_link/setup.bash")
 DEFAULT_LOCK_SETTLE_S = 1.5
 DEFAULT_STOP_PAUSE_S = 0.3
-# V5.2 (2026-12-24): the real cause of "timeout waiting for /api/sport/response"
-# was a DDS discovery race: the helper published before its response
-# subscription had matched the robot's publisher, so the reply was lost.
-# Fix: wait for both request subscriber and response publisher, then settle,
-# and resend the same request every 0.5 s until matched/timeout.
-DEFAULT_STOP_MOVE_TIMEOUT_S = 5.0
-DEFAULT_STAND_UP_TIMEOUT_S = 8.0
+DEFAULT_STOP_MOVE_TIMEOUT_S = 3.0
+DEFAULT_STAND_UP_TIMEOUT_S = 6.0
+DEFAULT_UNLOCK_TIMEOUT_S = 4.0
 REQUEST_RESEND_INTERVAL_S = 0.5
 DISCOVERY_SETTLE_S = 0.25
 
@@ -102,6 +102,13 @@ _ROS2_DOCKER_HELPER_CODE = textwrap.dedent(
         rclpy.init()
         node = rclpy.create_node("go2_arm_stance_lock_bridge")
         responses = {}
+        next_req_id = [max(1, int(time.time() * 1_000_000) & 0x7FFFFFFFFFFFFFFF)]
+
+        def alloc_req_id():
+            now_id = max(1, int(time.time() * 1_000_000) & 0x7FFFFFFFFFFFFFFF)
+            req_id = now_id if now_id > next_req_id[0] else (next_req_id[0] + 1)
+            next_req_id[0] = req_id
+            return req_id
 
         def _on_resp(msg):
             try:
@@ -150,47 +157,47 @@ _ROS2_DOCKER_HELPER_CODE = textwrap.dedent(
                     "error": f"no sport endpoint after {discovery_timeout_s:.1f}s (request_subs={subs}, response_pubs={pubs})",
                     "elapsed_s": round(time.monotonic() - t0, 3),
                 }
-            req_id = int(time.time() * 1_000_000) & 0x7FFFFFFFFFFFFFFF
-            if req_id == 0:
-                req_id = 1
-            msg = Request()
-            msg.header.identity.id = req_id
-            msg.header.identity.api_id = int(api_id)
-            if hasattr(msg.header, "lease") and hasattr(msg.header.lease, "id"):
-                msg.header.lease.id = 0
-            if hasattr(msg.header, "policy"):
-                if hasattr(msg.header.policy, "priority"):
-                    msg.header.policy.priority = 0
-                if hasattr(msg.header.policy, "noreply"):
-                    msg.header.policy.noreply = False
-            msg.parameter = json.dumps(parameter, ensure_ascii=False) if isinstance(parameter, dict) else str(parameter)
-
+            param_text = json.dumps(parameter, ensure_ascii=False) if isinstance(parameter, dict) else str(parameter)
             deadline = time.monotonic() + max(0.2, float(timeout_s))
             next_send = 0.0
-            sends = 0
+            sent_ids = []
             while time.monotonic() < deadline:
                 now = time.monotonic()
                 if now >= next_send:
+                    req_id = alloc_req_id()
+                    msg = Request()
+                    msg.header.identity.id = req_id
+                    msg.header.identity.api_id = int(api_id)
+                    if hasattr(msg.header, "lease") and hasattr(msg.header.lease, "id"):
+                        msg.header.lease.id = 0
+                    if hasattr(msg.header, "policy"):
+                        if hasattr(msg.header.policy, "priority"):
+                            msg.header.policy.priority = 0
+                        if hasattr(msg.header.policy, "noreply"):
+                            msg.header.policy.noreply = False
+                    msg.parameter = param_text
                     pub.publish(msg)
-                    sends += 1
+                    sent_ids.append(req_id)
                     next_send = now + 0.5
                 rclpy.spin_once(node, timeout_sec=0.05)
-                if req_id in responses:
-                    resp = responses.pop(req_id)
-                    code = resp["code"]
-                    return {
-                        "ok": code == 0,
-                        "api_id": int(api_id),
-                        "code": code,
-                        "data": resp.get("data", ""),
-                        "error": None if code == 0 else f"Go2 sport API {api_id} rejected with code={code}",
-                        "elapsed_s": round(time.monotonic() - t0, 3),
-                    }
+                for rid in sent_ids:
+                    if rid in responses:
+                        resp = responses.pop(rid)
+                        code = resp["code"]
+                        return {
+                            "ok": code == 0,
+                            "api_id": int(api_id),
+                            "code": code,
+                            "data": resp.get("data", ""),
+                            "error": None if code == 0 else f"Go2 sport API {api_id} rejected with code={code}",
+                            "elapsed_s": round(time.monotonic() - t0, 3),
+                        }
+            last_id = sent_ids[-1] if sent_ids else 0
             return {
                 "ok": False,
                 "api_id": int(api_id),
                 "code": None,
-                "error": f"timeout waiting for {RESPONSE_TOPIC} for api_id={api_id} (req_id={req_id}, resends={max(0, sends - 1)})",
+                "error": f"timeout waiting for {RESPONSE_TOPIC} for api_id={api_id} (last_req_id={last_id}, sends={len(sent_ids)})",
                 "elapsed_s": round(time.monotonic() - t0, 3),
             }
 
@@ -212,11 +219,11 @@ _ROS2_DOCKER_HELPER_CODE = textwrap.dedent(
                 if op == "probe":
                     subs, pubs = wait_discovery(cmd.get("discovery_timeout_s", 4.0))
                     emit({
-                        "ok": subs >= 1,
+                        "ok": subs >= 1 and pubs >= 1,
                         "op": "probe",
                         "sport_request_subscribers": subs,
                         "sport_response_publishers": pubs,
-                        "error": None if subs >= 1 else f"no subscriber on {REQUEST_TOPIC}",
+                        "error": None if (subs >= 1 and pubs >= 1) else f"sport endpoints incomplete (subs={subs}, pubs={pubs})",
                     })
                     continue
                 if op == "call":
@@ -518,6 +525,7 @@ class Go2StanceLocker:
         settle_s: float = DEFAULT_LOCK_SETTLE_S,
         stop_pause_s: float = DEFAULT_STOP_PAUSE_S,
         discovery_timeout_s: float = 4.0,
+        require_stop_move_ack: bool = False,
         transport: Any = None,
     ) -> None:
         self.backend_choice = str(backend)
@@ -527,6 +535,7 @@ class Go2StanceLocker:
         self.settle_s = max(0.0, float(settle_s))
         self.stop_pause_s = max(0.0, float(stop_pause_s))
         self.discovery_timeout_s = float(discovery_timeout_s)
+        self.require_stop_move_ack = bool(require_stop_move_ack)
         self._transport = transport
         self._locked = False
 
@@ -572,9 +581,10 @@ class Go2StanceLocker:
     def lock_stand(self) -> dict[str, Any]:
         """Stop locomotion (`StopMove`) then lock legs rigidly (`StandUp`) and settle.
 
-        V5.2: call_api waits for DDS matching and resends the request, so a
-        StopMove timeout no longer means the reply was silently lost.  Failure
-        still aborts before StandUp; never call without a stationary dog.
+        V5.4: StopMove(1003) is best-effort by default (`require_stop_move_ack=False`)
+        so an idle/stationary dog returning code=-1 or dropping a StopMove reply does
+        not block the arm call. StandUp(1004) STILL strictly fails and aborts before
+        arm startup if Go2 is unavailable or refuses to lock legs.
         """
         t0 = time.monotonic()
         transport = self._resolve_transport()
@@ -584,8 +594,12 @@ class Go2StanceLocker:
             file=sys.stderr,
             flush=True,
         )
+        stop_warning: Optional[str] = None
         if not stop_res.ok:
-            raise RuntimeError(f"Go2 StopMove(1003) failed before StandUp: {stop_res.error}")
+            if self.require_stop_move_ack:
+                raise RuntimeError(f"Go2 StopMove(1003) failed before StandUp: {stop_res.error}")
+            stop_warning = f"StopMove(1003) unconfirmed ({stop_res.error}); proceeding to StandUp(1004)"
+            print(f"[Go2Stance] WARNING: {stop_warning}", file=sys.stderr, flush=True)
         if self.stop_pause_s > 0:
             time.sleep(self.stop_pause_s)
 
@@ -600,13 +614,16 @@ class Go2StanceLocker:
         self._locked = True
         if self.settle_s > 0:
             time.sleep(self.settle_s)
-        return {
+        out: dict[str, Any] = {
             "backend": transport.name,
             "stop_move": stop_res.to_dict(),
             "stand_up": stand_res.to_dict(),
             "settle_s": self.settle_s,
             "elapsed_s": round(time.monotonic() - t0, 3),
         }
+        if stop_warning:
+            out["stop_move_warning"] = stop_warning
+        return out
 
     def unlock_balance(self, *, retries: int = 2) -> dict[str, Any]:
         """Release locked legs back to active `BalanceStand(1002)` with retry."""
@@ -614,7 +631,7 @@ class Go2StanceLocker:
         transport = self._resolve_transport()
         last_res: Optional[StanceCommandResult] = None
         for attempt in range(1, max(1, int(retries)) + 1):
-            last_res = transport.call_api(SPORT_API_BALANCE_STAND, "BalanceStand", timeout_s=3.5)
+            last_res = transport.call_api(SPORT_API_BALANCE_STAND, "BalanceStand", timeout_s=DEFAULT_UNLOCK_TIMEOUT_S)
             print(
                 f"[Go2Stance] BalanceStand(1002) attempt={attempt} ok={last_res.ok} "
                 f"code={last_res.code} ({last_res.elapsed_s:.2f}s)",
@@ -650,6 +667,11 @@ def _parse_cli(argv: Optional[list[str]] = None) -> argparse.Namespace:
     p.add_argument("--ros-setup", default=DEFAULT_ROS_SETUP)
     p.add_argument("--iface", default="eth_go2")
     p.add_argument("--settle", type=float, default=DEFAULT_LOCK_SETTLE_S)
+    p.add_argument(
+        "--strict-stop-move",
+        action="store_true",
+        help="Abort lock if StopMove(1003) is rejected/times out instead of proceeding to StandUp(1004)",
+    )
     return p.parse_args(argv)
 
 
@@ -661,6 +683,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         ros_setup=args.ros_setup,
         iface=args.iface,
         settle_s=args.settle,
+        require_stop_move_ack=args.strict_stop_move,
     )
     try:
         if args.action == "probe":

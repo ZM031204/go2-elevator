@@ -159,10 +159,14 @@ def daemon(args):
             state = read_state()  # A later `rviz` command may attach a new owned viewer.
             if state.get("stop_requested"):
                 break
-            for name, component in state["components"].items():
+            for name, component in list(state["components"].items()):
                 if not alive(component):
                     if name == 'rviz':
-                        raise RuntimeError('RViz 已退出，保护性关闭后台服务。检查 X11/桌面连接，在稳定桌面重新 start 并核对定位。')
+                        print('[提示] RViz 已关闭或断开，后台定位与导航继续运行（可随时执行 ~/go2.sh rviz 重新打开）。', flush=True)
+                        state["components"].pop("rviz", None)
+                        state["headless"] = True
+                        write_state(state)
+                        continue
                     raise RuntimeError(name + " exited; stopping this managed stack")
     except BaseException as exc:
         state["error"] = str(exc)
@@ -283,7 +287,7 @@ def main():
                     raise RuntimeError("Startup did not finish. Inspect logs before retrying.")
             print("STARTUP COMPLETE: live MID360 + localization node + navigation + {} + {} bridge.".format(
                 "RViz" if not args.headless else "headless mode", "DRY-RUN" if args.dry_run else "REAL"))
-            print("[启动完成] 后台服务已就绪，当前终端可以继续输入；请在 RViz 核对初始定位。")
+            print("[启动完成] 后台服务已就绪（已配置默认起点自动定位；如需重新触发默认重定位可执行 ~/go2.sh pose）。")
         return show_status()
     if args.command == "stop":
         if not alive(state):
@@ -319,13 +323,13 @@ def show_status():
         end = time.monotonic() + 2
         while time.monotonic() < end:
             node.spin()
-        missing = node.infrastructure(rviz_required=not state["headless"])
+        missing = node.infrastructure(rviz_required=False)
         print("Streams/map/Action: " + ("OK" if not missing else ", ".join(missing)))
         if node.fresh("odom") and node.fresh("obstacles"):
-            print("Localization output: LIVE. Verify cloud/map alignment visually before sending goals.")
+            print("Localization output: LIVE. Verify pose below (re-lock anytime with: ~/go2.sh pose).")
             print(node.pose_text())
         else:
-            print("Localization output: WAITING. Set actual initial pose in RViz; no navigation goal has been sent.")
+            print("Localization output: WAITING. Run ~/go2.sh pose or set initial pose in RViz; no navigation goal has been sent.")
         print("Terminal is available. Preview: ~/go2.sh elevator | Run: ~/go2.sh elevator --execute")
         print("Cancel: ~/go2.sh cancel | Stop: ~/go2.sh stop | Logs: ~/go2.sh logs")
         return 1 if missing else 0

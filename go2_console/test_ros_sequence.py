@@ -62,7 +62,7 @@ def server(scenario, report):
         odom_pub.publish(message)
         if scenario != 'stale' or scan.header.stamp.sec == 0:
             scan.header.stamp = message.header.stamp
-        scan.data = opened if (len(goals) >= 3 or scenario == 'fallback') else closed
+        scan.data = opened if len(goals) >= 3 else closed
         scan.row_step = len(scan.data)
         scan.width = scan.row_step // scan.point_step
         lidar_pub.publish(scan)
@@ -78,7 +78,7 @@ def server(scenario, report):
         if len(goals) == 2 and scenario == 'offset':
             state[0].position.y -= .192
         if len(goals) == 3 and scenario == 'third_far':
-            state[0].position.x += .06
+            state[0].position.x += .16
         if scenario == 'timeout' or (len(goals) == 2 and scenario in ('takeover', 'manual_exit', 'cancel_unconfirmed')):
             state[0].position.x += .06
             until = time.monotonic() + 10
@@ -122,6 +122,7 @@ class TestObserver(Observer):
 def test(scenario):
     config = json.loads((HERE / "mission.json").read_text())
     config.update(action="/go2_console_test/navigate", odom="/go2_console_test/odom",
+                  body_odom="/go2_console_test/body_odom",
                   command_topic="/go2_console_test/cmd", settle_seconds=.3, minimum_samples=5,
                   goal_timeout=1.5, verification_timeout=.7)
     config['third'].update(goal_timeout=2., verification_timeout=.7, door_watch_interval=.12)
@@ -151,28 +152,45 @@ def test(scenario):
                 ros_ops.poll_key = lambda: '0' if time.monotonic() - started > .5 else None
             events = []
 
-            def confirm(n, goal, reason, third=False):
+            def confirm(n, goal, reason, third=False, prompt_text=None):
                 assert not n.active_goals() and n.zero_command(False)
+                if prompt_text and '3 楼' in prompt_text:
+                    events.append('floor_confirm')
+                    return True
                 events.append('adjust' if third else ('manual' if '接管' in reason else 'auto'))
                 return not third and scenario not in ('exit', 'manual_exit')
 
-            def press(n, anchor):
-                events.append('press')
+            def press(n, anchor, floor=False):
+                events.append('press_floor' if floor else 'press')
                 assert not n.active_goals() and n.zero_command(False)
                 if scenario == 'arm_failure':
                     raise RuntimeError('模拟机械臂失败')
                 if scenario == 'cancel_arm':
                     n.stop_requested = True
 
-            def choose(n, c):
-                return 'direct' if scenario == 'fallback' else 'nav'
+            def move(n, forward=0., left=0., speed=.28, heading=None, lidar_stop_m=None, odom_source='map'):
+                expected_h = ros_ops.corridor_heading(config)
+                if 'entry_turn' not in events:
+                    events.append('entry_move')
+                    assert abs(forward - 1.50) < 1e-6 and abs(left) < 1e-9, (forward, left)
+                    assert heading is not None and abs(heading - expected_h) < 1e-6, (heading, expected_h)
+                    assert lidar_stop_m is not None and abs(lidar_stop_m - 0.25) < 1e-6, lidar_stop_m
+                else:
+                    events.append('approach_move')
+                    assert abs(forward - 0.30) < 1e-6 and abs(left) < 1e-9, (forward, left)
+                    assert heading is not None and abs(heading - (expected_h - math.pi / 2)) < 1e-6, heading
+                    assert lidar_stop_m is not None and abs(lidar_stop_m - 0.22) < 1e-6, lidar_stop_m
 
-            def move(n, forward=0., left=0., speed=.12):
-                events.append('fallback')
-                assert abs(forward) < 1e-9 and abs(left - .60) < 1e-9, (forward, left, speed)
+            def turn(n, target_yaw, **_kw):
+                events.append('entry_turn')
+                expected_yaw = ros_ops.corridor_heading(config) - math.pi / 2
+                assert abs(target_yaw - expected_yaw) < 1e-6, (target_yaw, expected_yaw)
 
             def monitor(n, c, anchor):
                 events.append('watch')
+                if scenario == 'door_entry':
+                    return watch_door(n, c, anchor, auto_enter=True, move=move, turn=turn,
+                                      confirm=confirm, press=press)
                 n.create_timer(.75, lambda: setattr(n, 'stop_requested', True))
                 return watch_door(n, c, anchor)
 
@@ -181,16 +199,17 @@ def test(scenario):
             with contextlib.redirect_stdout(transcript):
                 try:
                     result = run_sequence(node, config, preflight=False, confirm=confirm, press=press,
-                                          watch=monitor, choose=choose, move=move)
+                                          watch=monitor)
                 except (RuntimeError, TimeoutError) as exc:
                     print(exc)
             ros_ops.poll_key = original_poll
             output = transcript.getvalue()
             goals = json.loads(Path(report).read_text())
             expected = {
-                'success': (3, ['auto', 'press', 'watch']), 'takeover': (3, ['manual', 'press', 'watch']),
+                'success': (3, ['auto', 'press', 'watch']),
+                'door_entry': (3, ['auto', 'press', 'watch', 'entry_move', 'entry_turn', 'approach_move', 'floor_confirm', 'press_floor']),
+                'takeover': (3, ['manual', 'press', 'watch']),
                 'exit': (2, ['auto']), 'manual_exit': (2, ['manual']), 'third_far': (3, ['auto', 'press', 'adjust']),
-                'fallback': (2, ['auto', 'press', 'fallback', 'watch']),
                 'second_abort': (2, []), 'missing_stop': (2, []), 'arm_failure': (2, ['auto', 'press']), 'cancel_arm': (2, ['auto', 'press']),
                 'stale': (3, ['auto', 'press', 'watch']), 'offset': (3, ['manual', 'press', 'watch']),
                 'cancel_unconfirmed': (2, []), 'third_abort': (3, ['auto', 'press']),
@@ -198,7 +217,9 @@ def test(scenario):
             assert (len(goals), events) == expected, (scenario, goals, events, output)
             if 'watch' in events:
                 assert result == 0 and output.count('[计时1]') >= (1 if scenario == 'stale' else 2), output
-                assert '[第三点到位]' in output and '[门监测] 已停止' in output, output
+                assert '[第三点到位]' in output, output
+                if scenario != 'door_entry':
+                    assert '[门监测] 已停止' in output, output
                 assert ('点云时间戳未更新' if scenario == 'stale' else '(OPEN)') in output, output
             else:
                 assert '[电梯门]' not in output, output
@@ -207,7 +228,7 @@ def test(scenario):
                 dy = goals[2][1] - goals[1][1] + (.192 if scenario == 'offset' else 0.)
                 if scenario == 'takeover':
                     dx -= .06
-                assert abs(math.hypot(dx, dy) - .5) < 1.e-5 and dx < -.49, goals
+                assert abs(math.hypot(dx, dy) - .80) < 1.e-5 and dx < -.79, goals
             if scenario in ('exit', 'manual_exit', 'third_far'):
                 assert result == 0, output
             if scenario == 'takeover':
@@ -231,7 +252,7 @@ if __name__ == '__main__':
     if sys.argv[1:2] == ['--server']:
         server(sys.argv[2], sys.argv[3])
     else:
-        for scenario in ('success', 'takeover', 'exit', 'manual_exit', 'third_far', 'fallback', 'arm_failure', 'cancel_arm',
+        for scenario in ('success', 'door_entry', 'takeover', 'exit', 'manual_exit', 'third_far', 'arm_failure', 'cancel_arm',
                          'offset', 'cancel_unconfirmed', 'stale', 'third_abort', 'second_abort', 'reject', 'abort',
                          'false_success', 'timeout', 'interrupt_between_goals', 'missing_stop'):
             test(scenario)

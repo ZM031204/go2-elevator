@@ -13,6 +13,32 @@
 | V5.1 | 2026-12-24 | 修复 `watch_door` 默认参数导入顺序；第二点前移 6 cm、容差 3 cm；路径跟踪横向限速 0.15 m/s；修复 `elevator-continue --execute`。 |
 | V5.2 | 2026-12-24 | 机械臂 `stance_lock.py` 修复 DDS 发现竞态：等待请求/响应端点齐备并稳定 0.25 s，每 0.5 s 重发；撤销 V5.1 的 StandUp 兜底。 |
 | V5.3 | 2026-12-24 | 取消 0.10 m/10 s 近点自动取消；第二点导航中按 0 取消并接管；按完机械臂后 1=导航第三点 / 2=写死左移 0.60 m，导航中按 2 也可切换；门计数 4/6 深处即 OPEN；门监测不再因遥控改变站位中止；进梯前进 1.20 m；新增 `/cmd_vel` 闭环直接移动与 `move-test` 命令；规划器关闭终点在障碍内否决，终点微调在无可行轨迹时仍收敛并降低微调最小速度。 |
+| **V5.4** | 2026-12-25 | 导航容差回退与拐角脱困（两阶段侧移 + `judgeRotate` + `robotLength=0.70`）；默认办公室初始位姿固化免拉点（`relocation_m20pro.yaml` + `~/go2.sh pose [home]`）与 RViz 退出解耦；第二点前移至 `(-3.635768, -10.450129)` 并移除干扰遥控微调的防御性中止；第三点直接左移 `0.80 m`；开门 `2.0 s` 后切换 Go2 本体里程计 `/utlidar/robot_odom` 执行抗镜面进梯（`1.50 m` → 右转 `90°` → `0.30 m`）；修复 `host.py` 末尾 `break` bug；机械臂升级 `stance_lock` 新 `req_id` 重发、实时 MJPEG/X11 画面转发、楼层识别异步录像、横向无障碍面板 `-1/1/8` 链式外圈补全与抗反光 OCR 重试。 |
+
+## V5.4 修改摘要
+
+- 导航规划器 `m20_navigation_dog_fidelity_v04`（`navigation_changes/v5.4_navigation.patch`）：
+  - `dog_navigation_v04_m20pro.yaml` / `planner_config.hpp`：回退 `xy_tolerance: 0.10`（从 0.03）、`fine_tune_min_x: 0.25` / `fine_tune_min_y: 0.30`（从 0.08/0.08），消除全流程到点反复不收敛卡死；保留 `enable_goal_in_obstacle_check: false` 与 `fine_tune_fallback_without_path: true`；将 `dwa_fine_tune_distance` 提至 `0.95`，保证第三点左移 0.80 m 全程走直线平移微调分支；针对 Go2 机身尺寸下调 `robotLength: 0.80 -> 0.70`、`pointPerPathThre: 1 -> 2`，避免窄拐角噪点误判卡死。
+  - `dwa_planner.cpp`：`pathScoreAndSelect()` 改为两阶段选路（Pass 1 优先过滤 `|vy| <= 0.15` 保持走廊直行，仅当 Pass 1 无可行轨迹时 Pass 2 放开至全量 `maxSpeedY`）；`runDWA()` 在两阶段仍无可行前向路径时启用 `judgeRotate` 安全原地转正脱困，消除拐角持续报状态 1101 原地锁死。
+- 默认初始位姿与 RViz 解耦（`navigation_changes/relocation_m20pro.yaml`、`go2_console/stack.py`、`host.py`、`ros_ops.py`、`mission.json`）：
+  - `relocation_m20pro.yaml`：将 `init_pose` 固化为办公室默认起跑位姿 `[13.164, 0.501, 0.0, 0.0, 0.0, -97.35]`（`super_lio_reloc.h` 按角度解析 RPY），实测 `~/go2.sh start` 开机自动锁点，无需每次在 RViz 手拉 `2D Pose Estimate`。
+  - `mission.json` / `host.py` / `ros_ops.py`：新增 `start_pose` 配置与 `~/go2.sh pose [home]` 命令，随时重发 `/initialpose`。
+  - `stack.py`：RViz 关闭或 X11 断开时仅将状态切换为 headless，不再连带终止 `localization`、`navigation`、`bridge` 主栈。
+- 控制台与抗镜面进梯（`go2_console/mission.json`、`ros_ops.py`、`policy.py`、`host.py`）：
+  - 第二点沿 `点1 -> 点2` 通道向量继续前移至 `(-3.635768, -10.450129)`；回退 `goal2_xy_tolerance=0.15`、`third.xy_tolerance=0.12`；移除阻碍遥控微调的防御性位姿/速度中止检查。
+  - 新增 `corridor_heading(config)` 统一通道方向（约 89.83°）；删除 `third_choice` 与 2 号写死左移分支，外呼成功或 `elevator-continue` 后直接沿通道左法向导航平移 `left_offset_m=0.80 m`。
+  - 门监测连续 `OPEN` 持续时间缩至 `door_open_hold_s=2.0 s` 并容忍单帧 `UNKNOWN` 抖动。
+  - **镜面免疫进梯**：现场日志证实电梯轿厢内镜面与无地图区会导致 Super-LIO `/ODOM` 剧烈跳变（左偏 -14.475 m）进而把 `direct_move` 拉向左墙。现将 `mission.json` 接入 `"body_odom": "/utlidar/robot_odom"`（Go2 本体 150 Hz 里程计，实机核验正立右手系 `odom -> base_link`），进梯全段（进梯前航向对正 → 直线前进 `entry_forward_m=1.50 m` → 原地右转 `90°` → 靠拢面板 `after_turn_forward_m=0.30 m`，限速 `direct_speed=0.28 m/s`）切换至 `odom_source='body'`，并加入单步 `> 0.35 m` 跳变拦截与窄前向 `|y| < 0.14 m, x < 0.25 m` 激光急停；轿厢内按楼层前 `ensure_idle(require_map_odom=False)` 不再被失效的 `/ODOM` 阻断。
+  - `host.py`：修复 `elevator()` socket 循环末尾误加 `break` 导致同一会话无法响应轿厢内 3 楼按键（`b'F'`）的 bug。
+- 机械臂 `~/ZM`（`zm_patch/`，来自 `go2_arm`）：
+  - `go2_arm/go2/stance_lock.py`：保留 V5.2 双端点 DDS 发现等待，改为每次重发分配全新 `req_id`（避免 Go2 去重丢弃重发包）；默认 `StopMove(1003)` 失败/超时仅告警并继续 `StandUp(1004)`（`StandUp` 仍严格校验），可通过 `--strict-stop-move` 恢复严格模式。
+  - 实时画面转发（`go2_arm/skills/preview_stream.py`、`vision_daemon.py`、`scripts/rebot_view.py`、`scripts/rebot-view`）：`vision_daemon` 内置 HTTP MJPEG 流（默认 `http://<NX_IP>:8090/`），并提供 MobaXterm X11 查看命令 `rebot-view`，与控制流解耦且不污染 stdout JSON。
+  - 异步楼层相机/OCR 录像（`go2_arm/skills/floor_recorder.py`、`elevator_runner.py`、`skills/arm_press_elevator_floor/scripts/press_floor.py`）：每次执行楼层按键自动异步录制原始 RGB、深度 `.npy`、标注图与 `ocr_debug.jsonl` 到 `~/ZM/recordings/floor_<时间>_F<楼层>/`（滚动保留最近 15 次，支持 `--no-record` 关闭）。
+  - 横向无障碍面板召回与抗反光 OCR（`elevator/panel_261112.py`、`config/261105_my_elevator.yaml`）：
+    - 提高每帧 OCR 预算 `buttons_per_update: 12`，增加局部 CLAHE 抗反光二值化与高光带阈值（`185, 195, 205`）；
+    - `confirm_rim()` 放宽局部圆心偏移（`±0.24r` 含对角）与内缩半径比例（`0.80x`，适配绿色外框 `1` 键），保持严格阈值（`score >= 0.78`、`quadrant >= 0.50`）；
+    - `panel_search_box()` 与 `recover_panel_rims()` 支持横向/正交链式外圈补全（上限 12 次探测），`numeric_grid()` 最大列数从 `6` 增至 `10`；
+    - `RegionOCR.retry_unread()` 优先补读未读键、按同行锚点外推并针对孤立竖笔画与弱 `'1'` 触发单键重试。实测真机轿厢录像 9/9 楼层（`-1, 1, 2, 3, 4, 5, 6, 7, 8`）全检出可选。
 
 ## V5.3 修改摘要
 

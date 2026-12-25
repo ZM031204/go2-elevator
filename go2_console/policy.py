@@ -26,17 +26,31 @@ def validate_config(config):
         raise ValueError("minimum_samples must be at least 3")
     if len(config['goals']) != 2:
         raise ValueError('Expected two fixed goals before the relative third goal')
-    # V5.3: 取消 0.10 m / 10 s 近点自动取消；保留旧字段兼容但不再强制要求。
+    # V5.4: 取消 0.10 m / 10 s 近点自动取消及 2 号写死左移；旧字段保留可选兼容校验。
     for key in ('near_goal_distance', 'near_goal_timeout'):
         if key in config and (not math.isfinite(config[key]) or config[key] <= 0):
             raise ValueError('Invalid mission parameter: ' + key)
+    if 'fallback_left_m' in config['third'] and (
+            not math.isfinite(config['third']['fallback_left_m']) or config['third']['fallback_left_m'] <= 0):
+        raise ValueError('Invalid mission parameter: fallback_left_m')
+    if 'door_open_hold_s' in config['third'] and (
+            not math.isfinite(config['third']['door_open_hold_s']) or config['third']['door_open_hold_s'] <= 0):
+        raise ValueError('Invalid mission parameter: door_open_hold_s')
+    if 'after_turn_forward_m' in config['third'] and (
+            not math.isfinite(config['third']['after_turn_forward_m']) or config['third']['after_turn_forward_m'] < 0):
+        raise ValueError('Invalid mission parameter: after_turn_forward_m')
     for group, keys in ((config, ('arm_timeout',)),
-                        (config['third'], ('left_offset_m', 'fallback_left_m', 'entry_forward_m', 'direct_speed',
+                        (config['third'], ('left_offset_m', 'entry_forward_m', 'direct_speed',
                                            'xy_tolerance', 'yaw_tolerance', 'goal_timeout',
                                            'verification_timeout', 'door_watch_interval'))):
         for key in keys:
             if not math.isfinite(group[key]) or group[key] <= 0:
                 raise ValueError('Invalid mission parameter: ' + key)
+    if 'start_pose' in config:
+        sp = config['start_pose']
+        if not isinstance(sp, dict) or not all(
+                isinstance(sp.get(k), (int, float)) and math.isfinite(sp[k]) for k in ('x', 'y', 'z', 'yaw')):
+            raise ValueError('Invalid start_pose')
     for goal in config["goals"]:
         if not all(math.isfinite(goal[k]) for k in ("x", "y", "z")):
             raise ValueError("Invalid goal position")

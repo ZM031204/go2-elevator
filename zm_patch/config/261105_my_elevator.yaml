@@ -49,8 +49,8 @@ ocr:
   min_confidence: 0.70
   # 两个主入口共用：先识别亮字，再补充黑字；bright可切回原亮字流程。
   preprocessing: bright_dark
-  # 每帧最多送入 OCR 的圆环数。同键复核时优先处理目标附近圆环。
-  buttons_per_update: 6
+  # 每帧最多送入 OCR 的圆环数。同键复核时优先处理目标附近圆环（V5.4 提高至 12 减少多键漏扫）。
+  buttons_per_update: 12
 temporal:
   # 面板稳定及同圆环数字确认所需的最少有效观测数。
   required: 3

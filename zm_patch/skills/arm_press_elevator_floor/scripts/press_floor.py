@@ -27,6 +27,7 @@ ROOT = _bootstrap_root()
 
 from go2_arm.go2.stance_lock import DEFAULT_DOCKER_CONTAINER, DEFAULT_LOCK_SETTLE_S, DEFAULT_ROS_SETUP
 from go2_arm.skills.elevator_runner import StdoutJsonChannel, parse_view_deg, run_press_floor
+from go2_arm.skills.preview_stream import DEFAULT_PREVIEW_PORT
 from go2_arm.skills.vision_daemon import DEFAULT_IDLE_TIMEOUT_S
 
 
@@ -55,6 +56,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--dog-backend", choices=("auto", "ros2_docker", "unitree_sdk2py"), default="auto")
     p.add_argument("--dog-docker-container", default=DEFAULT_DOCKER_CONTAINER)
     p.add_argument("--dog-ros-setup", default=DEFAULT_ROS_SETUP)
+    p.add_argument("--strict-stop-move", action="store_true", help="Abort if StopMove(1003) is unconfirmed (default warns and proceeds to StandUp)")
+    p.add_argument("--preview-port", type=int, default=DEFAULT_PREVIEW_PORT, help="HTTP MJPEG live preview port (default 8090)")
+    p.add_argument("--no-preview", action="store_true", help="Disable HTTP MJPEG live camera preview forwarding")
+    p.add_argument("--no-record", action="store_true", help="Disable automatic async camera/OCR frame recording")
+    p.add_argument("--record-dir", type=Path, default=None, help="Override base directory for floor recognition recordings")
     return p.parse_args(argv)
 
 
@@ -85,6 +91,11 @@ def main(argv: list[str] | None = None) -> int:
                 dog_backend=args.dog_backend,
                 dog_docker_container=args.dog_docker_container,
                 dog_ros_setup=args.dog_ros_setup,
+                strict_stop_move=args.strict_stop_move,
+                enable_preview=not args.no_preview,
+                preview_port=args.preview_port,
+                record_frames=not args.no_record,
+                record_dir=args.record_dir,
             )
             out.emit(payload)
             return code

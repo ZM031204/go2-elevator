@@ -1,0 +1,97 @@
+lio_localization:
+  ros__parameters:
+  # 地图设置
+    map:
+      save_map: false
+      if_filter: true
+      # 相对路径：相对编译期 ROOT（包源码目录），解析到 <workspace>/src/nav_bringup/map/office0824
+      save_map_dir: "../../../../../nav_bringup/map/office0824"
+      map_name: "office_0824.pcd"
+      ds_size: 0.3
+      save_interval: 500
+
+  # ROS 输入话题
+    ros:
+      lidar_topic: "/livox/lidar"
+      imu_topic: "/livox/imu"
+      imu_buffer_stride: 1
+    # Gazebo Velodyne 点云只有 x/y/z/intensity/ring，没有逐点 time 字段。
+      sim_pointcloud_input: false
+    # Gazebo 点云是一帧快照，没有逐点扫描畸变；仿真定位时跳过逐点去畸变。
+      skip_pointcloud_undistortion: false
+
+
+  # 传感器配置
+    sensor:
+      lidar_type: 1
+      blind: 0.2
+      maxrange: 25.0
+      filter_rate: 4
+      enable_downsample: true
+      voxel_fliter_size: 0.5
+      gravity_norm: 9.7946
+      imu_type: 1
+      imu_na: 0.1
+      imu_ng: 0.1
+      imu_nba: 0.0001
+      imu_nbg: 0.0001
+
+  # 外参
+    extrinsic:
+      # Livox MID-360 lidar in imu frame
+      lidar_imu: [-0.011, -0.02329, 0.04412,
+                  1.0, 0.0, 0.0,
+                  0.0, 1.0, 0.0,
+                  0.0, 0.0, 1.0]
+      odom_robo: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+  # 体素哈希地图
+    hash_map:
+      hash_capacity: 100000000
+      vox_resolution: 0.5
+      insert_resolution: 0.5
+
+  # 占据地图
+    occupy_map:
+      occ_resolution: 0.1
+      occ_size_x: 60.0
+      occ_size_y: 60.0
+      occ_size_z: 20.0
+      occ_update_range: 20.0
+      enable_virtual_wall: true
+      slide_update: true
+
+  # 卡尔曼滤波参数
+    kf:
+      kf_type: 0
+      kf_max_iterations: 4
+      kf_align_gravity: true
+      kf_quit_eps: 0.001
+
+  # 子地图
+    submap:
+      submap_resolution: 0.5
+      submap_capacity: 1000000
+
+  # 输出开关
+    output:
+      robot: false
+      plan_env_world: false
+      plan_env_body: false
+      ml_map: false
+      planner: false
+      map: true
+      dense: true
+      pub_step: 1
+
+    relocation:
+      # false：保持启动时加载的固定地图；true：重定位成功 100 帧后融合在线点云到 ivox。
+      update_map: false
+      # V5.4: 默认办公室固定起点初值（实机点云 ICP 收敛读数，FitnessScore=0.0169），
+      # 每次启动自动定位，无需在 RViz 手动拉 2D Pose Estimate。
+      # 注意：super_lio_reloc.h 按角度制（度）解析 roll/pitch/yaw！
+      # 格式: [px(m), py(m), pz(m), roll(deg), pitch(deg), yaw(deg)]
+      init_pose: [13.164, 0.501, 0.0, 0.0, 0.0, -97.35]
+
+    eva:
+      timer: true

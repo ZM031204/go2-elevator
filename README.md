@@ -1,17 +1,18 @@
 # go2-elevator
 
-宇树 GO2（NX `amov@172.101.2.225`）电梯任务：最小可运行代码 + 历史版本归档。最新 **V5.3（2026-12-24）**。
+宇树 GO2（NX `amov@172.101.2.225`）电梯任务：最小可运行代码 + 历史版本归档。最新 **V5.4（2026-12-25）**。
 
 ## 目录
 
 | 路径 | 说明 |
 |---|---|
-| `go2_console/` | 最新 V5.3 控制台：宿主机入口 `go2.sh`、`host.py`；容器内 `stack.py` / `ros_ops.py` / `policy.py` / `door.py`；`mission.json`、测试、使用说明 |
-| `versions/` | 5 个历史现场快照（见下表）；无模型/环境/日志 |
-| `navigation_changes/` | 导航包 `m20_navigation_dog_fidelity_v04` 的改动文件（yaml + 3 个 C++ 源文件）与补丁 |
-| `zm_patch/` | 机械臂按键技能最小源码（`go2_arm/`、`skills/`、`config/`、`sdk/` 源码等；不含权重、模型、STL 网格） |
+| `go2_console/` | 最新 **V5.4** 控制台：宿主机入口 `go2.sh`、`host.py`；容器内 `stack.py` / `ros_ops.py` / `policy.py` / `door.py`；`mission.json`、测试、使用说明 |
+| `versions/` | 历史现场快照（`V4.1-pre-*`、`V5.0`、`V5.3`、`V5.4`）；无模型/环境/日志 |
+| `navigation_changes/` | 导航包 `m20_navigation_dog_fidelity_v04` 改动文件（yaml + C++ 源文件）、补丁（`v5.1` / `v5.3` / `v5.4`）与默认起始位姿配置 `relocation_m20pro.yaml` |
+| `zm_patch/` | 机械臂按键技能最小源码（`go2_arm/`、`elevator/panel_261112.py`、`skills/`、`config/`、`scripts/`、`sdk/` 源码、`tests/` 等；不含权重、模型、STL 网格、录像） |
+| `deploy_v54_to_nx.sh` | 一键定向同步 V5.4 到 NX（自动备份 V5.3、无 `--delete` 保护模型权重、增量编译规划器并执行只读/离线回归测试） |
 
-部署路径：`~/go2.sh` → `/home/amov/ros2_foxy_ws/config/go2_console/go2.sh`；容器 `ros2_foxy` 将 `/home/amov/ros2_foxy_ws` 映射为 `/ros2_ws`；机械臂技能在 `~/ZM`。
+部署路径：`~/go2.sh` → `/home/amov/ros2_foxy_ws/config/go2_console/go2.sh`；容器 `ros2_foxy` 将 `/home/amov/ros2_foxy_ws` 映射为 `/ros2_ws`；机械臂技能在 `~/ZM`（不触碰旧版 `~/rebot_grasp` 与 `~/.local/bin/rebot-run`）。
 
 ## 版本与测试问题 / 修改
 
@@ -21,29 +22,32 @@
 | `versions/V4.1-pre-2_before-front` | 2026-12-22 16:03 | 需要自动判断电梯门 | 加入 `door.py` 初版（前方区域 OPEN/CLOSED/UNKNOWN） |
 | `versions/V4.1-pre-3_before-call` | 2026-12-22 17:56 | 门检测深度阈值/遮挡未校准 | 正面门区判定、保存 `door_scans`、遮挡返回 UNKNOWN；仍无外呼/横移 |
 | `versions/V5.0` | 2026-12-23 | 加入横移进梯与 3 楼按键后：`watch_door` 导入崩溃；直行横移（vy 最大 0.6 m/s）；第二点 10 cm 容差残差 2.6~4.1 cm；`elevator-continue --execute` 被拒；机械臂 `StopMove` 响应超时 | 见 V5.1、V5.2 |
-| **V5.1**（git tag） | 2026-12-24 | 启动崩溃、横移、第二点对齐、恢复入口 | ① `continue_from_button` 默认参数改 `None`，运行期取 `watch_door`；② 第二点目标沿 86.25° 前移 6 cm 至 `(-3.636072,-10.550129)`，容差 3 cm（`xy_tolerance` / `goal2_xy_tolerance=0.03`），距目标 0.10 m 起计时 10 s 未达转人工；③ 路径跟踪阶段过滤 `\|vy\|>0.15` 的 DWA 轨迹（终点 0.6 m 内保留横移）；④ 允许 `elevator-continue --execute`；⑤ 曾加 `StopMove` 重试 + `StandUp` 兜底（V5.2 撤销） |
-| **V5.2** | 2026-12-24 | 按 1 后机械臂多次 `StopMove` 5 s 超时，即便狗静止 | 根因：DDS 发现竞态，helper 只等 `/api/sport/request` 有订阅者就发送，`/api/sport/response` 本地订阅尚未匹配，回包被丢。修改 `stance_lock.py`：`wait_discovery` 同时要求请求订阅者≥1、响应发布者≥1 并稳定 0.25 s；`send_api` 每 0.5 s 重发同一请求直到收到匹配响应；撤销 `StandUp` 兜底，`StopMove` 失败立即中止，超时 5.0 s |
-| **V5.3**（当前） | 2026-12-24 | ① 第二点到 5~13 cm 后原地不动（持续输出 Goal 2 但狗不前进）；② 按完电梯按 1 导航第三点狗完全不动；③ 门检测要求 6/6 过严，开门也常判 UNKNOWN；遥控微调站位后报“监测站位已改变”退出；④ 进梯仅前进 0.50 m；⑤ 要求不设 0.10 m/10 s 自动取消、提供人工接管与写死移动兜底、新增直接移动测试命令 | ① 根因是规划器贴墙终点零速：`goal_in_ob_dis=0.25 m` 把距墙 0.22~0.25 m 的电梯前/第三点判为“终点在障碍内”(状态 1102)；且 0.6 m 内全部轨迹被碰撞否决时直接返回 kNoFeasiblePath 零速。修改：`enable_goal_in_obstacle_check: false`；`fine_tune_fallback_without_path: true`（无轨迹时仍用 `CmdCalculate` 微调）；`fine_tune_min_x/y: 0.08` 替代 0.25/0.30 避免 3 cm 容差过冲；`local_planner_node.cpp` 对 1102/1101 限频告警。② `navigate` 删除近点 10 s 倒计时，第二点导航中按 `0` 取消目标→停稳→人工遥控→按 `1` 按键；第三点导航中按 `2` 取消并转写死移动。③ 按完机械臂后 `third_choice` 提示 `1`=导航左移 0.50 m / `2`=直接写死左移 0.60 m；新增 `direct_move()` 向 `/cmd_vel` 20 Hz 闭环（按 `/ODOM` 校正，限速 0.12 m/s，结束自动刹停并等待停稳），`elevator-continue` 同样支持；`zero_command` 将未收到 `/cmd_vel` 视为零速，修复恢复入口误报“未确认零速度”。④ `door.py` 改为深处 ≥4/6 且中间 ≥3/6、无实心门面格、中间近点回波 ≤ max(2, 2% total) 即 `OPEN`；`watch_door` 删除位置锚点与 `ensure_idle` 的 guard（遥控改站位不再中止，只响应停止请求）；进梯距离 `entry_forward_m=1.20`。⑤ 新增 `~/go2.sh move-test --direction forward --distance 0.5 [--cancel-nav] --execute` 及 `ros_ops.py move` 子命令 |
+| **V5.1**（git tag） | 2026-12-24 | 启动崩溃、横移、第二点对齐、恢复入口 | ① `continue_from_button` 默认参数改 `None`，运行期取 `watch_door`；② 第二点目标沿 86.25° 前移 6 cm 至 `(-3.636072,-10.550129)`，容差 3 cm，距目标 0.10 m 起计时 10 s 未达转人工；③ 路径跟踪阶段过滤 `\|vy\|>0.15` 的 DWA 轨迹（终点 0.6 m 内保留横移）；④ 允许 `elevator-continue --execute` |
+| **V5.2**（git tag） | 2026-12-24 | 按 1 后机械臂多次 `StopMove` 5 s 超时，即便狗静止 | `stance_lock.py` 双端点 DDS 发现等待 + 每 0.5 s 重发同一请求 |
+| `versions/V5.3`（git tag `v5.3`） | 2026-12-24 | 贴墙终点被 `goal_in_ob_dis` 误判为 1102 零速；门检测过严；进梯距离短；需要人工接管和 `/cmd_vel` 闭环直移 | 关闭 `enable_goal_in_obstacle_check`、`fine_tune_fallback_without_path: true`；取消 10 s 倒计时、加 `0` 接管与 `direct_move` / `move-test`；门检测 4/6 OPEN；进梯 1.20 m |
+| **V5.4**（当前） | 2026-12-25 | ① 3 cm 容差与 0.08 m/s 微调下限导致全流程反复不到点、拐角报 1101 卡死；② 每次开机都要在 RViz 手拉定位，关掉 RViz/断 X11 还会停掉定位导航栈；③ 第二点离外呼面板略远且手动微调易被防御性检查打断；④ 机械臂 `StopMove` 重发复用同一 `req_id` 易被误拒、`host.py` 末尾 `break` 导致同会话 3 楼按键超时；⑤ 电梯轿厢有镜面且不在静态地图内，进梯时 Super-LIO `/ODOM` 发生剧烈跳变（左偏 -14.5 m）导致 `direct_move` 往左拉偏；⑥ 轿厢横向无障碍面板的绿色 `1` 键与两侧 `-1` / `8` 键容易漏检，且缺现场相机/OCR 复盘数据 | ① **导航与拐角脱困**：回退过严容差（`xy_tolerance=0.10`、`fine_tune_min_x/y=0.25/0.30`、`goal2_xy_tolerance=0.15`、`third.xy_tolerance=0.12`）；`dwa_planner.cpp` 两阶段选路（常规保持 `\|vy\|<=0.15`，无可行路径时放开侧移并支持 `judgeRotate` 安全原地转正）+ Go2 机身 `robotLength=0.70`、`pointPerPathThre=2`、`dwa_fine_tune_distance=0.95`。② **免拉点定位与 RViz 解耦**：`relocation_m20pro.yaml` 固化办公室默认初始位姿 `(13.164, 0.501, yaw=-97.35°)`（实测开机自动锁点无需手拉）；新增 `~/go2.sh pose [home]` 一键下发 `/initialpose`；`stack.py` 将 RViz 退出与主导航栈解耦（关闭 RViz 自动转 headless，不停定位/导航/桥接）。③ **控制台与进梯抗镜面**：第二点沿 `点1→点2` 通道向量前移至 `(-3.635768, -10.450129)`；移除干扰人工遥控微调的防御性位姿/速度中止；第三点取消 2 号写死分支，直接沿通道左法向导航平移 `0.80 m`；门检测连续 `OPEN` 改为 `2.0 s`（容忍单帧 `UNKNOWN` 抖动）；进梯段（`1.50 m` → 右转 `90°` → 前进 `0.30 m`）改用 Go2 本体里程计 `/utlidar/robot_odom`（免疫轿厢镜面与无地图区 Super-LIO 炸飞）+ 单步 `>0.35 m` 跳变保护 + 窄前向 `\|y\|<0.14 m, x<0.25 m` 激光急停；修复 `host.py` 首轮按键 `break` bug。④ **机械臂技能与感知升级**：`stance_lock.py` 每次重发分配新 `req_id` 并默认 `StopMove` 失败降级继续 `StandUp`；新增实时画面 HTTP MJPEG（`:8090`）与 MobaXterm X11 `rebot-view`；新增异步楼层识别录像 `floor_recorder.py`（自动落盘 `~/ZM/recordings/floor_*`）；升级 `elevator/panel_261112.py` 横向无障碍面板链式外圈补全（`confirm_rim` + `recover_panel_rims` + `numeric_grid` 10 列）与局部 CLAHE 抗反光 OCR 重试（`buttons_per_update=12`），实测轿厢录像 **9/9 楼层（`-1, 1..8`）全检出可选** |
 
-> V1（最初三终端流程）、V4.1/V4.1.1 未留下独立完整目录；现场保留上述 4 个部署前快照（`versions/V4.1-pre-*`、`versions/V5.0`）与 V5.3 快照，V5.1/V5.2 以 git tag 归档。V5.0 快照含 12-24 11:17 的 `watch_door` 热修；V5.1/V5.2/V5.3 现场快照目录分别为 `go2_console_v50_20261224_1345`、`go2_console_v52_20261224_1600` 及当前 `go2_console`。
+## 完整流程（V5.4）
 
-## 完整流程（V5.3）
-
-1. `~/go2.sh start` → RViz 核对点云/地图 → `~/go2.sh check`。
-2. `~/go2.sh elevator --execute`：
+1. `~/go2.sh start`（办公室默认起跑点自动锁点 `(13.164, 0.501), -97.4°`；如需手动重发初始位姿可执行 `~/go2.sh pose home`；关闭 RViz 不影响后台栈）→ `~/go2.sh check`。
+2. （可选）查看机械臂实时识别与按压画面：浏览器打开 `http://<NX_IP>:8090/`，或在 MobaXterm SSH 终端执行 `rebot-view`。
+3. `~/go2.sh elevator --execute`：
    1. 第一点 `(-3.64, -11.84)` 到点停稳复核；
-   2. 第二点 `(-3.636072, -10.550129)`：3 cm 容差，持续导航（不再 10 s 自动取消）。觉得到不了就按 `0` 回车：取消目标→停稳→人工遥控调整→按 `1` 按键；正常到点也输入 `1`（`0` 退出）；
-   3. 机械臂 DOWN 外呼：`StopMove(1003)` → `StandUp(1004)` 锁腿 → 按压 → 回零锁止 → `BalanceStand(1002)` 解锁；`StopMove` 未确认则中止，不移动、不锁腿；
-   4. 按完提示选择：`1`=导航到第三点（以当前位姿左移 0.50 m）；`2`=退出导航、直接写死左移 0.60 m 进入门检测。选 `1` 后导航中仍可按 `2` 取消并转写死左移；
-   5. 门监测：深处 ≥4/6 即 `OPEN`，连续 3 s → 前进 **1.20 m** → 右转 90°；遥控调整站位不会退出监测；
-   6. 人工确认在轿厢内面对面板，输入 `1` 按 3 楼。
-3. 恢复：已成功外呼后执行 `~/go2.sh elevator-continue --execute`（从当前位姿选 `1`/`2` → 门检测 → 进梯 1.20 m → 3 楼）。
-4. 直接移动测试：
-   - 导航中（如第二点导航时另开终端）`~/go2.sh move-test --direction forward --distance 0.5 --cancel-nav --execute`：先取消活动目标再直走 0.5 m；
-   - 空闲时 `~/go2.sh move-test --direction forward --distance 0.5 --execute`；不加 `--execute` 只预览。
-5. 其他：`~/go2.sh cancel` / `stop` / `logs`；录制 `record-start` / `record-stop`（全程不要加 `sudo`）。
+   2. 第二点 `(-3.635768, -10.450129)`（容差 `0.15 m`）：支持按 `0` 取消导航转人工遥控微调，到达或人工调好后输入 `1` 授权按键（`0` 退出）；
+   3. 机械臂 `DOWN` 外呼：`StopMove(1003)`（best-effort 告警）→ `StandUp(1004)` 严格锁腿 → 识别按压 → 回零锁止 → `BalanceStand(1002)` 解锁；
+   4. 外呼完成后自动沿 `点1→点2` 通道左法向导航平移 **0.80 m** 到电梯门正中（`dwa_fine_tune_distance=0.95`）；
+   5. 门监测：深处 ≥ 4/6 即 `OPEN`，连续 **2.0 s**（容忍单帧 `UNKNOWN` 抖动）→ 切换至 Go2 本体里程计 `/utlidar/robot_odom` 执行通道定向进梯：**前进 1.50 m → 原地右转 90° → 前进 0.30 m**（免疫轿厢镜面与地图外 `/ODOM` 飘移）；
+   6. 人工确认轿厢内面对楼层面板，输入 `1` 按 **3 楼**（同时后台异步录制相机帧、深度与 OCR 调试日志到 `~/ZM/recordings/floor_*`）。
+4. 恢复入口：外呼已按下后执行 `~/go2.sh elevator-continue --execute`（直接从当前位姿左移 0.80 m → 门监测 → 本体里程计进梯 → 3 楼）。
+5. 常用辅助命令：`~/go2.sh pose [home]` / `move-test` / `door` / `watch` / `cancel` / `stop` / `logs` / `record-start` / `record-stop`。
 
-## 验证边界
+## 验证情况（V5.4）
 
-- V5.3 导航包 `colcon build` 成功（新参数 `enable_goal_in_obstacle_check` 已编入二进制）；容器内 `py_compile`、`policy.validate_config`、`test_door.py` 9 项、`test_direct_move_local.py`（仿真桥验证直走 0.5 m/左移 0.6 m 闭环误差 <5 cm）、`test_ros_sequence.py` 19 场景（含 `fallback` 写死左移）全部通过；V5.2 stance 修复保留。
-- 未让机器狗真机移动、未下发 `StandUp`/机械臂动作；真机首次测试仍需人工监护，尤其关注 3 cm 容差停车、贴墙终点微调、`direct_move` 的 `/cmd_vel` 与定位方向一致性。
+- **NX 真机与实测录像验证**：
+  - 办公室开机 `~/go2.sh start` 免 RViz 拉点自动定位实测通过（锁定 `(13.154, 0.505), -97.4°`）。
+  - 实机核验 `/utlidar/robot_odom` 为 150 Hz 正立右手系 `odom -> base_link`；`test_direct_move_local.py` 验证即使 `/ODOM` 发生 `-14.5 m` 镜面跳变，进梯闭环仍稳定直行（误差 < 1 cm）。
+  - 实机录制的轿厢真实画面（`floor_20261225_120456_F3`）离线全量跑真实 PP-OCRv6，横向无障碍面板 **9/9 楼层键（`-1, 1, 2, 3, 4, 5, 6, 7, 8`）** 全部检出并可被 `geometry.select_floor` 正确选中。
+- **编译与自动回归测试**：
+  - NX 容器内 `colcon build --packages-select m20_navigation_dog_fidelity_v04` 编译通过。
+  - NX 容器内 `go2_console`：`py_compile`、`test_policy` / `test_arm` / `test_door`（27/27）、`test_direct_move_local.py`、`test_ros_sequence.py`（19/19）全部通过。
+  - 本地 `go2_arm`（97/97）与 NX `~/ZM` `test_elevator_skills.py`（23/23）+ `press_call.sh --simulate` / `press_floor.sh --simulate` 全部通过。

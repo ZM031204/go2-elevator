@@ -43,6 +43,14 @@ from ..go2.stance_lock import (
     SPORT_API_STAND_UP,
     SPORT_API_STOP_MOVE,
 )
+from .floor_recorder import DEFAULT_RECORD_INTERVAL_S, DEFAULT_RECORD_KEEP_LAST, FloorSessionRecorder
+from .preview_stream import (
+    DEFAULT_PREVIEW_PORT,
+    PreviewHTTPServer,
+    detect_lan_urls,
+    render_call_preview,
+    render_floor_preview,
+)
 from .vision_daemon import (
     DEFAULT_IDLE_TIMEOUT_S,
     VisionDaemonClient,
@@ -51,6 +59,115 @@ from .vision_daemon import (
     default_socket_path,
     reset_panel_detector,
 )
+
+
+class _PreviewPublisher:
+    """Throttled, best-effort preview frame publisher (daemon HTTP or local fallback)."""
+
+    def __init__(
+        self,
+        *,
+        enabled: bool,
+        port: int,
+        daemon_client: Any = None,
+        min_interval_s: float = 0.10,
+    ) -> None:
+        self.enabled = bool(enabled)
+        self.port = int(port)
+        self._daemon_client = daemon_client
+        self._min_interval_s = max(0.02, float(min_interval_s))
+        self._last_sent = 0.0
+        self._local_server: Optional[PreviewHTTPServer] = None
+        self._announced = False
+        self._urls: list[str] = []
+        self._bound_port: int = self.port if self.enabled else 0
+        self._frames_sent = 0
+
+    def _announce(self, urls: list[str], port: int) -> None:
+        if self._announced:
+            return
+        self._announced = True
+        self._urls = list(urls)
+        self._bound_port = int(port)
+        if urls:
+            print(
+                f"[Preview] Live stream: {urls[0]} | MobaXterm X11: rebot-view --port {self._bound_port}",
+                file=sys.stderr,
+                flush=True,
+            )
+
+    def start(self) -> None:
+        if not self.enabled:
+            return
+        if self._daemon_client is None:
+            srv = PreviewHTTPServer(port=self.port)
+            if srv.start():
+                self._local_server = srv
+                self._announce(srv.urls, srv.bound_port)
+        else:
+            urls: list[str] = []
+            port = self.port
+            try:
+                st = self._daemon_client.ping(timeout_s=0.15)
+                if isinstance(st, dict) and st.get("preview_running"):
+                    urls = list(st.get("preview_urls") or [])
+                    port = int(st.get("preview_port") or self.port)
+            except Exception:
+                pass
+            if not urls and self.port > 0:
+                urls = detect_lan_urls(self.port)
+            if urls:
+                self._announce(urls, port)
+
+    def set_daemon_client(self, client: Any) -> None:
+        self._daemon_client = client
+        if self.enabled and client is None and self._local_server is None:
+            self.start()
+
+    def publish(self, render_fn: Callable[[], bytes], meta: dict[str, Any], *, force: bool = False) -> Optional[bytes]:
+        if not self.enabled:
+            return None
+        now = time.monotonic()
+        if not force and (now - self._last_sent) < self._min_interval_s:
+            return None
+        try:
+            jpeg = render_fn()
+            if not jpeg:
+                return None
+            self._last_sent = now
+            if self._daemon_client is not None:
+                resp = self._daemon_client.publish_preview(jpeg, meta)
+                if isinstance(resp, dict) and resp.get("ok"):
+                    self._frames_sent += 1
+                    urls = list(resp.get("preview_urls") or [])
+                    if urls:
+                        self._announce(urls, int(resp.get("preview_port") or self.port))
+                    return jpeg
+            if self._local_server is None and self._daemon_client is None:
+                self.start()
+            if self._local_server is not None and self._local_server.running:
+                self._local_server.hub.update(jpeg, meta)
+                self._frames_sent += 1
+            return jpeg
+        except Exception:
+            # Preview is strictly best-effort and must never affect arm control.
+            return None
+
+    def info(self) -> dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "port": self._bound_port,
+            "urls": list(self._urls),
+            "frames_sent": self._frames_sent,
+        }
+
+    def close(self) -> None:
+        if self._local_server is not None:
+            try:
+                self._local_server.stop()
+            except Exception:
+                pass
+            self._local_server = None
 
 
 class StdoutJsonChannel:
@@ -270,6 +387,9 @@ def run_press_call(
     dog_backend: str = "auto",
     dog_docker_container: str = DEFAULT_DOCKER_CONTAINER,
     dog_ros_setup: str = DEFAULT_ROS_SETUP,
+    strict_stop_move: bool = False,
+    enable_preview: bool = True,
+    preview_port: int = DEFAULT_PREVIEW_PORT,
     camera_factory: Any = None,
     robot_factory: Any = None,
     detector_factory: Any = None,
@@ -316,6 +436,11 @@ def run_press_call(
                 "unlock_api_id": SPORT_API_BALANCE_STAND,
                 "settle_s": float(dog_lock_settle_s),
                 "backend": str(dog_backend),
+                "strict_stop_move": bool(strict_stop_move),
+            },
+            "preview": {
+                "enabled": bool(enable_preview),
+                "port": int(preview_port) if enable_preview else 0,
             },
             "daemon_enabled": bool(use_daemon),
             "preload_yolo": bool(preload_yolo),
@@ -323,6 +448,7 @@ def run_press_call(
         }
 
     # Prewarm vision daemon in background while call-button stage runs pure OpenCV!
+    daemon_client: Optional[Any] = None
     daemon_info: dict[str, Any] = {"enabled": False}
     if use_daemon:
         client = (
@@ -338,11 +464,17 @@ def run_press_call(
                 ocr_engine=ocr_engine if ocr_engine is not None else auto_detect_ocr_engine(PROJECT_ROOT),
                 preload_yolo=preload_yolo,
                 idle_timeout_s=idle_timeout_s,
+                enable_preview=enable_preview,
+                preview_port=preview_port,
             )
             daemon_info["enabled"] = True
+            daemon_client = client
         except Exception as exc:
             print(f"[CallSkill] Vision daemon prewarm skipped: {exc}", file=sys.stderr, flush=True)
             daemon_info = {"enabled": False, "error": str(exc)}
+
+    preview = _PreviewPublisher(enabled=enable_preview, port=preview_port, daemon_client=daemon_client)
+    preview.start()
 
     is_cancelled, restore_signals = _install_cancel_signals()
     camera = None
@@ -381,6 +513,7 @@ def run_press_call(
                     container=dog_docker_container,
                     ros_setup=dog_ros_setup,
                     settle_s=dog_lock_settle_s,
+                    require_stop_move_ack=strict_stop_move,
                 )
             )
             dog_state["lock"] = dog_locker.lock_stand()
@@ -407,6 +540,9 @@ def run_press_call(
         frame_id = 0
         matched_snap = None
         matched_ring = None
+        matched_res = None
+        last_snap = None
+        last_res = None
         last_state = "NO_FRAME"
 
         while time.monotonic() < deadline:
@@ -418,7 +554,16 @@ def run_press_call(
                 time.sleep(0.02)
                 continue
             res = detector.process(snap.color, captured_at=snap.captured_at, generation=1)
+            last_snap = snap
+            last_res = res
             last_state = str(getattr(res, "state", "UNKNOWN"))
+            rem = max(0.0, deadline - time.monotonic())
+            preview.publish(
+                lambda _img=snap.color, _res=res, _st=last_state, _fid=frame_id, _rem=rem: render_call_preview(
+                    _img, _res, direction=norm_dir, state_banner=f"SEARCHING ({_st})", frame_id=_fid, remaining_s=_rem
+                ),
+                {"stage": "CALL", "target": norm_dir, "state": f"SEARCHING:{last_state}", "frame_id": frame_id},
+            )
             if last_state == "STABLE" and len(res.pair) == 2:
                 idx = 0 if norm_dir == "UP" else 1
                 candidate_ring = res.pair[idx]
@@ -433,10 +578,23 @@ def run_press_call(
                     continue
                 matched_snap = snap
                 matched_ring = candidate_ring
+                matched_res = res
                 break
             time.sleep(0.02)
 
         if matched_snap is None or matched_ring is None:
+            if last_snap is not None:
+                preview.publish(
+                    lambda: render_call_preview(
+                        last_snap.color,
+                        last_res,
+                        direction=norm_dir,
+                        state_banner=f"NOT_FOUND ({last_state})",
+                        frame_id=frame_id,
+                    ),
+                    {"stage": "CALL", "target": norm_dir, "state": "NOT_FOUND", "detail": last_state},
+                    force=True,
+                )
             homed, locked, home_err = _finish_robot_locked(robot, disable_on_exit=disable_on_exit)
             robot = None
             dog_unlock_err = _unlock_dog_after_arm(dog_locker, dog_state)
@@ -452,6 +610,7 @@ def run_press_call(
                 "motors_locked": locked,
                 "dog_stance": dog_state,
                 "daemon_prewarm": daemon_info,
+                "preview": preview.info(),
                 "elapsed_s": round(time.monotonic() - started_at, 3),
                 "message": f"未在 {timeout_s:.1f}s 内稳定检测到外呼双键 (last_state={last_state})",
             }
@@ -460,6 +619,20 @@ def run_press_call(
             if dog_unlock_err:
                 payload["dog_unlock_error"] = dog_unlock_err
             return 1, payload
+
+        preview.publish(
+            lambda: render_call_preview(
+                matched_snap.color,
+                matched_res,
+                direction=norm_dir,
+                state_banner="TARGET LOCKED -> PRESSING" if execute else "TARGET LOCKED (DRY RUN)",
+                target_ring=matched_ring,
+                base_point=corrected_base,
+                frame_id=frame_id,
+            ),
+            {"stage": "CALL", "target": norm_dir, "state": "PRESSING" if execute else "LOCKED", "frame_id": frame_id},
+            force=True,
+        )
 
         if execute:
             start_pose = robot.pose()
@@ -490,6 +663,7 @@ def run_press_call(
                 "motors_locked": locked,
                 "dog_stance": dog_state,
                 "daemon_prewarm": daemon_info,
+                "preview": preview.info(),
                 "elapsed_s": round(time.monotonic() - started_at, 3),
                 "message": f"按压已完成但回零未确认：{home_err}",
             }
@@ -507,9 +681,24 @@ def run_press_call(
                 "dog_stance": dog_state,
                 "dog_unlock_error": dog_unlock_err,
                 "daemon_prewarm": daemon_info,
+                "preview": preview.info(),
                 "elapsed_s": round(time.monotonic() - started_at, 3),
                 "message": f"机械臂已回零锁止，但机器狗解除站立锁定(BalanceStand)失败：{dog_unlock_err}",
             }
+
+        preview.publish(
+            lambda: render_call_preview(
+                matched_snap.color,
+                matched_res,
+                direction=norm_dir,
+                state_banner="SUCCESS (HOMED & LOCKED)",
+                target_ring=matched_ring,
+                base_point=corrected_base,
+                frame_id=frame_id,
+            ),
+            {"stage": "CALL", "target": norm_dir, "state": "SUCCESS", "frame_id": frame_id},
+            force=True,
+        )
 
         return 0, {
             "status": "SUCCESS",
@@ -526,6 +715,7 @@ def run_press_call(
             "motors_locked": locked,
             "dog_stance": dog_state,
             "daemon_prewarm": daemon_info,
+            "preview": preview.info(),
             "elapsed_s": round(time.monotonic() - started_at, 3),
         }
     except BaseException as exc:
@@ -541,6 +731,7 @@ def run_press_call(
             "motors_locked": locked,
             "dog_stance": dog_state,
             "daemon_prewarm": daemon_info,
+            "preview": preview.info(),
             "elapsed_s": round(time.monotonic() - started_at, 3),
             "message": f"{type(exc).__name__}: {exc}",
         }
@@ -550,6 +741,7 @@ def run_press_call(
             payload["dog_unlock_error"] = dog_unlock_err
         return 1, payload
     finally:
+        preview.close()
         if robot is not None:
             _finish_robot_locked(robot, disable_on_exit=disable_on_exit)
             robot = None
@@ -591,6 +783,13 @@ def run_press_floor(
     dog_backend: str = "auto",
     dog_docker_container: str = DEFAULT_DOCKER_CONTAINER,
     dog_ros_setup: str = DEFAULT_ROS_SETUP,
+    strict_stop_move: bool = False,
+    enable_preview: bool = True,
+    preview_port: int = DEFAULT_PREVIEW_PORT,
+    record_frames: bool = True,
+    record_dir: Optional[Path] = None,
+    record_interval_s: float = DEFAULT_RECORD_INTERVAL_S,
+    record_keep_last: int = DEFAULT_RECORD_KEEP_LAST,
     camera_factory: Any = None,
     robot_factory: Any = None,
     local_detector_factory: Any = None,
@@ -637,6 +836,15 @@ def run_press_floor(
                 "unlock_api_id": SPORT_API_BALANCE_STAND,
                 "settle_s": float(dog_lock_settle_s),
                 "backend": str(dog_backend),
+                "strict_stop_move": bool(strict_stop_move),
+            },
+            "preview": {
+                "enabled": bool(enable_preview),
+                "port": int(preview_port) if enable_preview else 0,
+            },
+            "recording": {
+                "enabled": bool(record_frames),
+                "base_dir": str(record_dir if record_dir is not None else (PROJECT_ROOT / "recordings")),
             },
             "daemon_enabled": bool(use_daemon),
             "elapsed_s": round(time.monotonic() - started_at, 3),
@@ -660,12 +868,24 @@ def run_press_floor(
                 ocr_engine=ocr_engine if ocr_engine is not None else auto_detect_ocr_engine(PROJECT_ROOT),
                 preload_yolo=preload_yolo,
                 idle_timeout_s=idle_timeout_s,
+                enable_preview=enable_preview,
+                preview_port=preview_port,
             )
             daemon_meta["enabled"] = True
         except Exception as exc:
             print(f"[FloorSkill] Vision daemon start failed; will fallback locally: {exc}", file=sys.stderr, flush=True)
             daemon_client = None
             daemon_meta = {"enabled": False, "error": str(exc)}
+
+    preview = _PreviewPublisher(enabled=enable_preview, port=preview_port, daemon_client=daemon_client)
+    preview.start()
+    recorder = FloorSessionRecorder(
+        base_dir=record_dir if record_dir is not None else (PROJECT_ROOT / "recordings"),
+        target_floor=norm_floor,
+        enabled=bool(record_frames),
+        keep_last=record_keep_last,
+        min_interval_s=record_interval_s,
+    )
 
     is_cancelled, restore_signals = _install_cancel_signals()
     camera = None
@@ -705,6 +925,7 @@ def run_press_floor(
                     container=dog_docker_container,
                     ros_setup=dog_ros_setup,
                     settle_s=dog_lock_settle_s,
+                    require_stop_move_ack=strict_stop_move,
                 )
             )
             dog_state["lock"] = dog_locker.lock_stand()
@@ -742,6 +963,7 @@ def run_press_floor(
                     flush=True,
                 )
                 daemon_client = None
+                preview.set_daemon_client(None)
                 daemon_meta["fallback_reason"] = str(exc)
 
         if daemon_client is None:
@@ -764,6 +986,9 @@ def run_press_floor(
         frame_id = 0
         matched_snap = None
         matched_button = None
+        matched_res = None
+        last_snap = None
+        last_res = None
         detected_floors: set[str] = set()
         last_reason = "NO_PANEL"
 
@@ -786,6 +1011,7 @@ def run_press_floor(
                         flush=True,
                     )
                     daemon_client = None
+                    preview.set_daemon_client(None)
                     vision_backend = "local_fallback"
                     local_detector = (
                         local_detector_factory(cfg, options)
@@ -797,6 +1023,8 @@ def run_press_floor(
             else:
                 res = local_detector.process(snap.color, captured_at=snap.captured_at)
 
+            last_snap = snap
+            last_res = res
             tracker.update(res, snap.generation, camera_pose=snap.T_base_end, now=snap.captured_at)
             for b in res.buttons:
                 if b.text is not None:
@@ -806,6 +1034,44 @@ def run_press_floor(
                     detected_floors.add(str(cached["text"]))
             for mem in tracker.cached_labels(now=snap.captured_at):
                 detected_floors.add(str(mem.label))
+
+            rem = max(0.0, deadline - time.monotonic())
+            sorted_floors = sorted(detected_floors)
+            render_search = (
+                lambda _img=snap.color, _res=res, _fl=sorted_floors, _bk=vision_backend, _fid=frame_id, _rem=rem, _lr=last_reason: render_floor_preview(
+                    _img,
+                    _res,
+                    floor=norm_floor,
+                    state_banner=f"SEARCHING ({_lr})",
+                    detected_floors=_fl,
+                    backend=_bk,
+                    frame_id=_fid,
+                    remaining_s=_rem,
+                )
+            )
+            preview_jpg = preview.publish(
+                render_search,
+                {
+                    "stage": "FLOOR",
+                    "target": norm_floor,
+                    "state": f"SEARCHING:{last_reason}",
+                    "backend": vision_backend,
+                    "detected_floors": sorted_floors,
+                    "frame_id": frame_id,
+                },
+            )
+            recorder.record_frame(
+                frame_id=frame_id,
+                color=snap.color,
+                depth_mm=snap.depth_mm,
+                result=res,
+                detected_floors=sorted_floors,
+                last_reason=last_reason,
+                vision_backend=vision_backend,
+                state="SEARCHING",
+                annotated_jpeg=preview_jpg,
+                render_annotated_fn=None if preview_jpg else render_search,
+            )
 
             if res.errors:
                 last_reason = ";".join(res.errors)
@@ -827,12 +1093,58 @@ def run_press_floor(
 
             matched_snap = snap
             matched_button = button
+            matched_res = res
             break
 
         if matched_snap is None or matched_button is None:
+            if last_snap is not None:
+                render_not_found = lambda: render_floor_preview(
+                    last_snap.color,
+                    last_res,
+                    floor=norm_floor,
+                    state_banner=f"NOT_FOUND ({last_reason})",
+                    detected_floors=sorted(detected_floors),
+                    backend=vision_backend,
+                    frame_id=frame_id,
+                )
+                nf_jpg = preview.publish(
+                    render_not_found,
+                    {
+                        "stage": "FLOOR",
+                        "target": norm_floor,
+                        "state": "NOT_FOUND",
+                        "backend": vision_backend,
+                        "detected_floors": sorted(detected_floors),
+                        "detail": last_reason,
+                    },
+                    force=True,
+                )
+                recorder.record_frame(
+                    frame_id=frame_id,
+                    color=last_snap.color,
+                    depth_mm=last_snap.depth_mm,
+                    result=last_res,
+                    detected_floors=sorted(detected_floors),
+                    last_reason=last_reason,
+                    vision_backend=vision_backend,
+                    state="NOT_FOUND",
+                    annotated_jpeg=nf_jpg,
+                    render_annotated_fn=None if nf_jpg else render_not_found,
+                    force=True,
+                )
             homed, locked, home_err = _finish_robot_locked(robot, disable_on_exit=disable_on_exit)
             robot = None
             dog_unlock_err = _unlock_dog_after_arm(dog_locker, dog_state)
+            rec_info = recorder.close(
+                final_status="NOT_FOUND",
+                summary={
+                    "detected_floors": sorted(detected_floors),
+                    "last_reason": last_reason,
+                    "frames_checked": frame_id,
+                    "vision_backend": vision_backend,
+                    "view_joints_deg": target_view,
+                },
+            )
             payload: dict[str, Any] = {
                 "status": "NOT_FOUND",
                 "mode": mode_label,
@@ -844,6 +1156,9 @@ def run_press_floor(
                 "frames_checked": frame_id,
                 "vision_backend": vision_backend,
                 "daemon_info": daemon_meta,
+                "preview": preview.info(),
+                "recording": rec_info,
+                "recording_dir": rec_info.get("dir"),
                 "homed": homed,
                 "motors_locked": locked,
                 "dog_stance": dog_state,
@@ -855,6 +1170,43 @@ def run_press_floor(
             if dog_unlock_err:
                 payload["dog_unlock_error"] = dog_unlock_err
             return 1, payload
+
+        render_locked = lambda: render_floor_preview(
+            matched_snap.color,
+            matched_res,
+            floor=norm_floor,
+            state_banner="TARGET LOCKED -> PRESSING" if execute else "TARGET LOCKED (DRY RUN)",
+            target_button=matched_button,
+            detected_floors=sorted(detected_floors),
+            backend=vision_backend,
+            base_point=corrected_base,
+            frame_id=frame_id,
+        )
+        locked_jpg = preview.publish(
+            render_locked,
+            {
+                "stage": "FLOOR",
+                "target": norm_floor,
+                "state": "PRESSING" if execute else "LOCKED",
+                "backend": vision_backend,
+                "detected_floors": sorted(detected_floors),
+                "frame_id": frame_id,
+            },
+            force=True,
+        )
+        recorder.record_frame(
+            frame_id=frame_id,
+            color=matched_snap.color,
+            depth_mm=matched_snap.depth_mm,
+            result=matched_res,
+            detected_floors=sorted(detected_floors),
+            last_reason="LOCKED",
+            vision_backend=vision_backend,
+            state="LOCKED",
+            annotated_jpeg=locked_jpg,
+            render_annotated_fn=None if locked_jpg else render_locked,
+            force=True,
+        )
 
         if execute:
             start_pose = robot.pose()
@@ -882,6 +1234,7 @@ def run_press_floor(
                 "floor": norm_floor,
                 "press_stage": press_stage,
                 "vision_backend": vision_backend,
+                "preview": preview.info(),
                 "homed": False,
                 "motors_locked": locked,
                 "dog_stance": dog_state,
@@ -898,6 +1251,7 @@ def run_press_floor(
                 "floor": norm_floor,
                 "press_stage": press_stage,
                 "vision_backend": vision_backend,
+                "preview": preview.info(),
                 "homed": homed,
                 "motors_locked": locked,
                 "dog_stance": dog_state,
@@ -906,6 +1260,39 @@ def run_press_floor(
                 "message": f"机械臂已回零锁止，但机器狗解除站立锁定(BalanceStand)失败：{dog_unlock_err}",
             }
 
+        preview.publish(
+            lambda: render_floor_preview(
+                matched_snap.color,
+                matched_res,
+                floor=norm_floor,
+                state_banner="SUCCESS (HOMED & LOCKED)",
+                target_button=matched_button,
+                detected_floors=sorted(detected_floors),
+                backend=vision_backend,
+                base_point=corrected_base,
+                frame_id=frame_id,
+            ),
+            {
+                "stage": "FLOOR",
+                "target": norm_floor,
+                "state": "SUCCESS",
+                "backend": vision_backend,
+                "detected_floors": sorted(detected_floors),
+                "frame_id": frame_id,
+            },
+            force=True,
+        )
+
+        rec_info = recorder.close(
+            final_status="SUCCESS",
+            summary={
+                "detected_floors": sorted(detected_floors),
+                "frames_checked": frame_id,
+                "vision_backend": vision_backend,
+                "view_joints_deg": target_view,
+                "pixel_center": [int(matched_button.ring.center[0]), int(matched_button.ring.center[1])],
+            },
+        )
         return 0, {
             "status": "SUCCESS",
             "mode": mode_label,
@@ -920,6 +1307,9 @@ def run_press_floor(
             "frames_checked": frame_id,
             "vision_backend": vision_backend,
             "daemon_info": daemon_meta,
+            "preview": preview.info(),
+            "recording": rec_info,
+            "recording_dir": rec_info.get("dir"),
             "homed": homed,
             "motors_locked": locked,
             "dog_stance": dog_state,
@@ -929,12 +1319,19 @@ def run_press_floor(
         homed, locked, home_err = _finish_robot_locked(robot, disable_on_exit=disable_on_exit)
         robot = None
         dog_unlock_err = _unlock_dog_after_arm(dog_locker, dog_state)
+        rec_info = recorder.close(
+            final_status="ERROR",
+            summary={"error": f"{type(exc).__name__}: {exc}", "vision_backend": vision_backend},
+        )
         payload = {
             "status": "ERROR",
             "mode": mode_label,
             "floor": norm_floor,
             "press_stage": press_stage,
             "vision_backend": vision_backend,
+            "preview": preview.info(),
+            "recording": rec_info,
+            "recording_dir": rec_info.get("dir"),
             "homed": homed,
             "motors_locked": locked,
             "dog_stance": dog_state,
@@ -947,6 +1344,8 @@ def run_press_floor(
             payload["dog_unlock_error"] = dog_unlock_err
         return 1, payload
     finally:
+        recorder.close(final_status="FINALLY")
+        preview.close()
         if robot is not None:
             _finish_robot_locked(robot, disable_on_exit=disable_on_exit)
             robot = None

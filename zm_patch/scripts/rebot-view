@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="${REBOT_PROJECT_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
+
+if [[ -n "${REBOT_PYTHON:-}" && -x "${REBOT_PYTHON}" ]]; then
+  PYTHON_BIN="${REBOT_PYTHON}"
+elif [[ -x "/home/amov/.local/share/rebotarm-jetson-preview/bin/python" ]]; then
+  PYTHON_BIN="/home/amov/.local/share/rebotarm-jetson-preview/bin/python"
+elif [[ -x "/home/lenovo/miniforge3/envs/rebotarm/bin/python" ]]; then
+  PYTHON_BIN="/home/lenovo/miniforge3/envs/rebotarm/bin/python"
+else
+  PYTHON_BIN="$(command -v python3)"
+fi
+
+exec "${PYTHON_BIN}" "${PROJECT_ROOT}/scripts/rebot_view.py" "$@"

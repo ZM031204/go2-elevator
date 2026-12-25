@@ -1,10 +1,17 @@
 {
   "frame": "map",
+  "start_pose": {
+    "x": 13.164,
+    "y": 0.501,
+    "z": 0.0,
+    "yaw": -1.699
+  },
   "action": "/navigate_to_pose",
   "odom": "/ODOM",
+  "body_odom": "/utlidar/robot_odom",
   "command_topic": "/cmd_vel",
   "xy_tolerance": 0.18,
-  "goal2_xy_tolerance": 0.03,
+  "goal2_xy_tolerance": 0.15,
   "yaw_tolerance": 0.25,
   "linear_speed_limit": 0.10,
   "angular_speed_limit": 0.10,
@@ -15,11 +22,12 @@
   "verification_timeout": 15.0,
   "arm_timeout": 90.0,
   "third": {
-    "left_offset_m": 0.50,
-    "fallback_left_m": 0.60,
-    "entry_forward_m": 1.20,
-    "direct_speed": 0.12,
-    "xy_tolerance": 0.05,
+    "left_offset_m": 0.80,
+    "door_open_hold_s": 2.0,
+    "entry_forward_m": 1.50,
+    "after_turn_forward_m": 0.30,
+    "direct_speed": 0.28,
+    "xy_tolerance": 0.12,
     "yaw_tolerance": 0.25,
     "goal_timeout": 90.0,
     "verification_timeout": 12.0,
@@ -38,7 +46,7 @@
   "goals": [
     {"name": "elevator_approach", "x": -3.64, "y": -11.84, "z": 0.25,
      "quaternion": [-0.09, 0.08, 0.68, 0.71]},
-    {"name": "elevator_align", "x": -3.636072, "y": -10.550129, "z": 0.25,
+    {"name": "elevator_align", "x": -3.635768, "y": -10.450129, "z": 0.25,
      "quaternion": [-0.09, 0.08, 0.68, 0.71]}
   ]
 }

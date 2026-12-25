@@ -71,6 +71,13 @@ class CompletionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_config(self.c)
 
+    def test_configuration_validates_start_pose(self):
+        validate_config(self.c)
+        bad = copy.deepcopy(self.c)
+        bad["start_pose"]["yaw"] = float("nan")
+        with self.assertRaises(ValueError):
+            validate_config(bad)
+
     def test_steady_despite_small_pose_jitter(self):
         gate = StationaryWindow(self.c)
         for i in range(20):
@@ -79,14 +86,17 @@ class CompletionTests(unittest.TestCase):
         self.assertTrue(ready)
 
     def test_drift_rotation_and_remote_motion(self):
-        for key, rate in [('x', .07), ('yaw', .13), ('speed', .2)]:
+        lin = self.c["linear_speed_limit"]
+        ang = self.c["angular_speed_limit"]
+        for key, rate in [('x', lin * 1.4), ('yaw', ang * 1.3), ('speed', lin * 2.0)]:
             gate = StationaryWindow(self.c)
             for i in range(30):
                 t = i / 10
                 self.assertFalse(gate.observe(self.sample(t, **{key: t * rate}), t, True))
 
     def test_invalid_data_resets_stationary_window(self):
-        for override in (dict(stamp=1), dict(frame='odom'), dict(x=1.), dict(speed=.1), dict(rx=0.)):
+        lin = self.c["linear_speed_limit"]
+        for override in (dict(stamp=1), dict(frame='odom'), dict(x=1.), dict(speed=lin + .02), dict(rx=0.)):
             gate = StationaryWindow(self.c, self.goal)
             for i in range(12):
                 t = i / 10
@@ -96,10 +106,11 @@ class CompletionTests(unittest.TestCase):
             self.assertFalse(gate.observe(self.sample(1.3), 1.3, False))
 
     def test_recovery_after_spike_requires_new_window(self):
+        lin = self.c["linear_speed_limit"]
         gate = StationaryWindow(self.c, self.goal)
         for i in range(24):
             t = i / 10
-            ready = gate.observe(self.sample(t, speed=.08 if i == 11 else 0.), t, True)
+            ready = gate.observe(self.sample(t, speed=(lin + .05) if i == 11 else 0.), t, True)
             if 11 <= i < 22:
                 self.assertFalse(ready)
         self.assertTrue(ready)

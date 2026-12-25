@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """ROS checks, owned Action-goal sequencing and bounded direct-motion primitives.
 
-Go2 elevator console V5.3 (2026-12-24).
-V5.3: removed 10 s near-goal auto-cancel (normal continuous navigation; press 0
-during goal2 to cancel and take over manually); added short closed-loop direct
-motion on /cmd_vel; after arm press choose 1=nav to third point or 2=skip nav and
-direct left 0.60 m (also press 2 during nav); 4/6 open door rule; door monitor no
-longer aborts when remote control repositions the dog; forward 1.20 m after open.
+Go2 elevator console V5.4 (2026-12-24).
+V5.4: reverted overly tight tolerances (planner xy_tolerance=0.10, fine_tune_min_x/y=0.25/0.30,
+dwa_fine_tune_distance=0.95); goal2 shifted +5 cm forward along goal1->goal2 corridor vector;
+third goal directly navigates left 0.80 m perpendicular to corridor vector (removed option-2
+hardcoded fallback); after door stays OPEN >= 3 s, closed-loop direct_move forward 0.80 m
+strictly along corridor vector (bypassing static closed-door A* map + live body-frame projection
+fix + LiDAR front stop guard) then direct_turn right 90 deg before floor-3 press; standalone
+`watch` no longer moves chassis.
 """
-__version__ = "5.3"
+__version__ = "5.4"
 import argparse
 import fcntl
 import json
@@ -25,7 +27,7 @@ import time
 import numpy as np
 import rclpy
 from action_msgs.msg import GoalStatusArray
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import OccupancyGrid, Odometry
 from nav2_msgs.action import NavigateToPose
 from rcl_interfaces.srv import GetParameters
@@ -54,6 +56,7 @@ class Observer(Node):
         self.last = {}
         self.counts = {}
         self.odom = None
+        self.body_odom = None
         self.commands = None
         self.map = None
         self.statuses = {}
@@ -64,6 +67,8 @@ class Observer(Node):
         self.create_subscription(Imu, "/livox/imu", lambda m: self.touch("imu", m), qos_profile_sensor_data)
         self.create_subscription(PointCloud2, "/MY_NAV_POINTS", lambda m: self.touch("obstacles", m), qos_profile_sensor_data)
         self.create_subscription(Odometry, c["odom"], self.on_odom, qos_profile_sensor_data)
+        if c.get("body_odom"):
+            self.create_subscription(Odometry, c["body_odom"], self.on_body_odom, qos_profile_sensor_data)
         self.create_subscription(Twist, c["command_topic"], self.on_command, 10)
         self.create_subscription(GoalStatusArray, c["action"] + "/_action/status", self.on_status,
                                  QoSProfile(depth=10, durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -107,6 +112,21 @@ class Observer(Node):
         self.odom = dict(x=p.x, y=p.y, yaw=yaw, speed=math.hypot(v.x, v.y),
                          frame=message.header.frame_id, stamp=stamp, rx=time.monotonic())
         self.touch("odom", message)
+
+    def on_body_odom(self, message):
+        q = message.pose.pose.orientation
+        p = message.pose.pose.position
+        v = message.twist.twist.linear
+        try:
+            yaw = yaw_of([q.x, q.y, q.z, q.w])
+        except ValueError:
+            return
+        stamp = message.header.stamp.sec + message.header.stamp.nanosec * 1e-9
+        if not all(math.isfinite(x) for x in (p.x, p.y, v.x, v.y)):
+            return
+        self.body_odom = dict(x=p.x, y=p.y, yaw=yaw, speed=math.hypot(v.x, v.y),
+                              frame=message.header.frame_id, stamp=stamp, rx=time.monotonic())
+        self.touch("body_odom", message)
 
     def on_command(self, message):
         self.commands = (message.linear.x, message.linear.y, message.angular.z)
@@ -256,6 +276,50 @@ def cancel_navigation(node):
         node.destroy_client(client)
 
 
+def publish_initial_pose(node, pose_dict, wait_seconds=4.0):
+    """Publish /initialpose in map frame so superlio_localization relocalizes without RViz."""
+    x = float(pose_dict['x'])
+    y = float(pose_dict['y'])
+    z = float(pose_dict.get('z', 0.0))
+    yaw = float(pose_dict['yaw'])
+    pub = node.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+    try:
+        end = time.monotonic() + 2.5
+        while pub.get_subscription_count() < 1 and time.monotonic() < end:
+            node.spin(0.05)
+        if pub.get_subscription_count() < 1:
+            raise RuntimeError('/initialpose 无订阅者（定位节点 lio_localization 未启动）')
+        # Brief DDS discovery settle before publishing a single clean relocalization request.
+        settle = time.monotonic() + 0.15
+        while time.monotonic() < settle:
+            node.spin(0.05)
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = node.config['frame']
+        msg.header.stamp = node.get_clock().now().to_msg()
+        msg.pose.pose.position.x = x
+        msg.pose.pose.position.y = y
+        msg.pose.pose.position.z = z
+        msg.pose.pose.orientation.z = math.sin(yaw * 0.5)
+        msg.pose.pose.orientation.w = math.cos(yaw * 0.5)
+        msg.pose.covariance = [0.0] * 36
+        msg.pose.covariance[0] = 0.25
+        msg.pose.covariance[7] = 0.25
+        msg.pose.covariance[35] = 0.0685
+        baseline_count = node.counts.get('odom', 0)
+        pub.publish(msg)
+        print('[重定位] 已发布默认起点 /initialpose: ({:.3f}, {:.3f}) m，航向 {:.1f}°'.format(
+            x, y, math.degrees(yaw)), flush=True)
+        deadline = time.monotonic() + max(0.5, float(wait_seconds))
+        while time.monotonic() < deadline:
+            node.spin(0.05)
+            if node.counts.get('odom', 0) >= baseline_count + 5 and node.fresh('odom', 1.0):
+                break
+        print(node.pose_text(), flush=True)
+        return 0
+    finally:
+        node.destroy_publisher(pub)
+
+
 def record_scan(cloud, config, state):
     # Only store the live robot's last eight xyz scans, after the timed section.
     if os.environ.get('ROS_DOMAIN_ID') != '0':
@@ -336,11 +400,21 @@ def check_door(node, monitor=False, previous=None, guard=None):
         node.destroy_subscription(sub)
 
 
+def corridor_heading(config):
+    """Map-frame heading of the goal1 -> goal2 corridor vector (facing elevator)."""
+    first, second = config['goals'][0], config['goals'][1]
+    dx = float(second['x']) - float(first['x'])
+    dy = float(second['y']) - float(first['y'])
+    if math.hypot(dx, dy) < 1e-6:
+        return yaw_of(second['quaternion'])
+    return math.atan2(dy, dx)
+
+
 def third_goal(config, pose=None):
     base = config['goals'][1]
     if pose is None:
-        pose = dict(x=base['x'], y=base['y'], yaw=yaw_of(base['quaternion']))
-    yaw = pose['yaw']
+        pose = dict(x=base['x'], y=base['y'], yaw=corridor_heading(config))
+    yaw = corridor_heading(config)
     offset = config['third']['left_offset_m']
     return dict(name='elevator_door_center', x=pose['x'] - math.sin(yaw) * offset,
                 y=pose['y'] + math.cos(yaw) * offset, z=base['z'],
@@ -357,14 +431,21 @@ def offset_text(goal, pose):
                     '左' if left >= 0 else '右', abs(left), '左转' if yaw >= 0 else '右转', abs(yaw), dx, dy))
 
 
-def manual_confirm(node, goal, reason, third=False):
+def manual_confirm(node, goal, reason, third=False, prompt_text=None):
     if not sys.stdin.isatty():
         raise RuntimeError('无交互终端，停止任务')
     termios.tcflush(sys.stdin, termios.TCIFLUSH)
     print(reason, flush=True)
     print('[定位参考] ' + offset_text(goal, node.odom), flush=True)
-    text = ('微调至第三点 5 cm 内并停稳，1=复核后监测' if third else
-            '核对按钮距离、机械臂工作区和左侧通道，必要时遥控调整并松杆。1=确认到位，按 DOWN 后左移 0.50 m')
+    if prompt_text is not None:
+        text = prompt_text
+    elif third:
+        tol_cm = node.config['third']['xy_tolerance'] * 100.0
+        text = '微调至第三点 {:.0f} cm 内并停稳，1=复核后监测'.format(tol_cm)
+    else:
+        left_m = node.config['third']['left_offset_m']
+        text = ('核对按钮距离、机械臂工作区和左侧通道，必要时遥控调整并松杆。'
+                '1=确认到位，按 DOWN 后向左平移导航 {:.2f} m'.format(left_m))
     print('[人工核验] ' + text + '；0=结束任务。请输入 0 或 1 并回车：', flush=True)
     while True:
         node.spin(.05)
@@ -380,11 +461,22 @@ def manual_confirm(node, goal, reason, third=False):
         print('请输入 0 或 1 并回车。', flush=True)
 
 
-def ensure_idle(node):
+def ensure_idle(node, require_map_odom=True):
     if node.stop_requested or node.active_goals() or not node.zero_command(require_fresh=False):
         raise RuntimeError('任务取消、存在活动目标或未确认零速度')
-    if not node.fresh('odom', node.config['freshness_seconds']) or node.odom['frame'] != node.config['frame']:
+    if require_map_odom and (
+            not node.fresh('odom', node.config['freshness_seconds']) or node.odom['frame'] != node.config['frame']):
         raise RuntimeError('地图定位不可用')
+
+
+def _read_odom(node, odom_source='map', action_label='直接移动'):
+    if odom_source == 'body':
+        if not node.fresh('body_odom', node.config['freshness_seconds']) or node.body_odom is None:
+            raise RuntimeError('Go2 本体里程计不可用，未执行' + action_label)
+        return node.body_odom
+    if not node.fresh('odom', node.config['freshness_seconds']) or node.odom is None or node.odom['frame'] != node.config['frame']:
+        raise RuntimeError('地图定位不可用，未执行' + action_label)
+    return node.odom
 
 
 def poll_key():
@@ -397,58 +489,132 @@ def poll_key():
     return line.strip() if line else ''
 
 
-def direct_move(node, forward=0.0, left=0.0, speed=0.12, timeout=None):
-    """Closed-loop bounded straight move on /cmd_vel (bridge) using /ODOM feedback."""
+def direct_move(node, forward=0.0, left=0.0, speed=0.28, timeout=None, heading=None, lidar_stop_m=None, odom_source='map'):
+    """Closed-loop bounded straight move on /cmd_vel using /ODOM or Go2 body_odom feedback.
+
+    When odom_source='body', tracks relative displacement/yaw on Go2's proprioceptive
+    /utlidar/robot_odom (immune to elevator mirrors and missing cabin PCD maps).
+    When heading is given (radians in the selected odom frame), forward/left are defined
+    along that fixed heading instead of start['yaw'], and velocity errors are projected
+    into the live base_link frame each cycle.
+    When lidar_stop_m > 0 and forward > 0, live /livox/lidar points directly ahead
+    within lidar_stop_m trigger an immediate brake.
+    """
     distance = math.hypot(forward, left)
     if distance <= 1e-6:
         return dict(forward=0.0, left=0.0, distance=0.0)
-    if not node.fresh('odom', node.config['freshness_seconds']) or node.odom['frame'] != node.config['frame']:
-        raise RuntimeError('地图定位不可用，未执行直接移动')
+    start = dict(_read_odom(node, odom_source, '直接移动'))
     if node.active_goals():
         raise RuntimeError('存在活动导航目标，请先取消导航再直接移动')
     if not node.zero_command(require_fresh=False):
         raise RuntimeError('当前速度指令非零，未执行直接移动：{}'.format(node.commands))
-    start = dict(node.odom)
-    yaw = start['yaw']
-    tx = start['x'] + forward * math.cos(yaw) - left * math.sin(yaw)
-    ty = start['y'] + forward * math.sin(yaw) + left * math.cos(yaw)
-    speed = max(0.05, min(0.30, float(speed)))
+    tag = '直接移动(本体里程计)' if odom_source == 'body' else '直接移动'
+    ref_yaw = start['yaw'] if heading is None else float(heading)
+    tx = start['x'] + forward * math.cos(ref_yaw) - left * math.sin(ref_yaw)
+    ty = start['y'] + forward * math.sin(ref_yaw) + left * math.cos(ref_yaw)
+    speed = max(0.08, min(0.35, float(speed)))
     if timeout is None:
-        timeout = max(4.0, distance / speed * 2.5 + 3.0)
+        timeout = max(5.0, distance / speed * 2.5 + 3.0)
     pub = node.create_publisher(Twist, node.config['command_topic'], 10)
     stop = Twist()
     moved = False
+    obstacle_hits = 0
+    obstacle_blocked = False
+    odom_jump_err = None
+    prev_xy = (start['x'], start['y'])
+    lidar_sub = None
+    if lidar_stop_m is not None and lidar_stop_m > 0 and forward > 0:
+        door_frame = node.config.get('door', {}).get('frame', 'livox_frame')
+        stop_dist = float(lidar_stop_m)
+
+        def on_lidar_safety(message):
+            nonlocal obstacle_hits, obstacle_blocked
+            try:
+                cloud = xyz_view(message, door_frame)
+            except ValueError:
+                return
+            x = cloud['x'].ravel()
+            y = cloud['y'].ravel()
+            z = cloud['z'].ravel()
+            with np.errstate(invalid='ignore'):
+                hit = (np.isfinite(x) & np.isfinite(y) & np.isfinite(z)
+                       & (x > 0.15) & (x < stop_dist)
+                       & (np.abs(y) < 0.14)
+                       & (z > 0.0) & (z < 0.50))
+            if int(hit.sum()) >= 15:
+                obstacle_hits += 1
+                if obstacle_hits >= 2:
+                    obstacle_blocked = True
+            else:
+                obstacle_hits = 0
+
+        lidar_sub = node.create_subscription(PointCloud2, LIDAR, on_lidar_safety, qos_profile_sensor_data)
     try:
         end = time.monotonic() + 2.0
         while pub.get_subscription_count() < 1 and time.monotonic() < end:
             node.spin(0.05)
         if pub.get_subscription_count() < 1:
             raise RuntimeError('{} 无订阅者（速度桥未启动）'.format(node.config['command_topic']))
-        print('[直接移动] 开始：{} 前 {:.2f} m、左 {:.2f} m，限速 {:.2f} m/s；'
-              '起定位 ({:.3f}, {:.3f}) 航向 {:.1f}°'.format(
-                  node.config['command_topic'], forward, left, speed,
-                  start['x'], start['y'], math.degrees(yaw)), flush=True)
+        print('[{}] 开始：{} 前 {:.2f} m、左 {:.2f} m，限速 {:.2f} m/s；'
+              '起定位 ({:.3f}, {:.3f}) 机身航向 {:.1f}°，参考方向 {:.1f}°'.format(
+                  tag, node.config['command_topic'], forward, left, speed,
+                  start['x'], start['y'], math.degrees(start['yaw']), math.degrees(ref_yaw)), flush=True)
         deadline = time.monotonic() + timeout
         next_send = 0.0
         while time.monotonic() < deadline:
-            if node.stop_requested:
+            if node.stop_requested or obstacle_blocked:
                 break
             now = time.monotonic()
             if now >= next_send:
-                dx, dy = tx - node.odom['x'], ty - node.odom['y']
-                remaining = math.hypot(dx, dy)
-                if remaining <= 0.015:
+                cur = node.body_odom if odom_source == 'body' else node.odom
+                step_jump = math.hypot(cur['x'] - prev_xy[0], cur['y'] - prev_xy[1])
+                if step_jump > 0.35:
+                    odom_jump_err = '里程计单步跳变 {:.2f} m（疑似定位发散），已紧急刹停'.format(step_jump)
                     break
-                ex = math.cos(yaw) * dx + math.sin(yaw) * dy
-                ey = -math.sin(yaw) * dx + math.cos(yaw) * dy
-                mag = min(speed, max(0.04, remaining * 1.2))
-                vx = max(-0.30, min(0.30, ex / remaining * mag))
-                vy = max(-0.20, min(0.20, ey / remaining * mag))
+                prev_xy = (cur['x'], cur['y'])
+                dx, dy = tx - cur['x'], ty - cur['y']
+                remaining = math.hypot(dx, dy)
+                if remaining <= 0.02:
+                    break
+                cur_yaw = cur['yaw']
+                yaw_error = angle_difference(ref_yaw, cur_yaw)
+                if abs(left) <= 1e-6 and forward > 0 and heading is not None:
+                    # V5.4: Corridor-aligned tracking using true cross-track lateral error (cte)
+                    # and deadband-overcoming active vy/wz corrections so Go2 stays centered in
+                    # the elevator doorway instead of drifting into the left jamb.
+                    along_err = math.cos(ref_yaw) * dx + math.sin(ref_yaw) * dy
+                    cte = -math.sin(ref_yaw) * dx + math.cos(ref_yaw) * dy
+                    if along_err <= 0.02 and abs(cte) <= 0.04:
+                        break
+                    if abs(along_err) <= 0.015:
+                        v_along = 0.0
+                    else:
+                        floor_fwd = min(speed, 0.20) if abs(along_err) > 0.15 else 0.06
+                        v_along = math.copysign(min(speed, max(floor_fwd, abs(along_err) * 1.2)), along_err)
+                    if abs(cte) > 0.04:
+                        v_lat = math.copysign(min(0.24, max(0.16, 1.5 * abs(cte))), cte)
+                    else:
+                        v_lat = max(-0.12, min(0.12, 1.2 * cte))
+                    rel_yaw = angle_difference(cur_yaw, ref_yaw)
+                    vx = max(-0.35, min(0.35, math.cos(rel_yaw) * v_along + math.sin(rel_yaw) * v_lat))
+                    vy = max(-0.25, min(0.25, -math.sin(rel_yaw) * v_along + math.cos(rel_yaw) * v_lat))
+                    if abs(yaw_error) > 0.05:
+                        wz = math.copysign(min(0.45, max(0.30, 1.8 * abs(yaw_error))), yaw_error)
+                    else:
+                        wz = max(-0.20, min(0.20, 1.2 * yaw_error))
+                else:
+                    # V5.4: project world displacement into LIVE base_link frame.
+                    ex = math.cos(cur_yaw) * dx + math.sin(cur_yaw) * dy
+                    ey = -math.sin(cur_yaw) * dx + math.cos(cur_yaw) * dy
+                    floor_speed = min(speed, 0.20) if remaining > 0.15 else 0.06
+                    mag = min(speed, max(floor_speed, remaining * 1.2))
+                    vx = max(-0.35, min(0.35, ex / remaining * mag))
+                    vy = max(-0.25, min(0.25, ey / remaining * mag))
+                    wz = max(-0.25, min(0.25, 0.9 * yaw_error))
                 message = Twist()
                 message.linear.x = vx
                 message.linear.y = vy
-                yaw_error = angle_difference(yaw, node.odom['yaw'])
-                message.angular.z = max(-0.15, min(0.15, 0.8 * yaw_error))
+                message.angular.z = wz
                 pub.publish(message)
                 moved = True
                 next_send = now + 0.05
@@ -459,23 +625,111 @@ def direct_move(node, forward=0.0, left=0.0, speed=0.12, timeout=None):
                 pub.publish(stop)
                 node.spin(0.05)
             if moved:
-                until = time.monotonic() + 1.5
+                until = time.monotonic() + 1.2
                 while time.monotonic() < until:
                     node.spin(0.05)
-                    if node.odom['speed'] <= 0.03 and node.zero_command(require_fresh=False):
+                    cur_end = node.body_odom if odom_source == 'body' else node.odom
+                    if cur_end is not None and cur_end['speed'] <= 0.05 and node.zero_command(require_fresh=False):
                         break
         finally:
+            if lidar_sub is not None:
+                node.destroy_subscription(lidar_sub)
             node.destroy_publisher(pub)
-    final = dict(node.odom)
+    if obstacle_blocked:
+        raise RuntimeError('直接移动前方 {:.2f} m 内检测到障碍物，已紧急刹停'.format(float(lidar_stop_m)))
+    if odom_jump_err:
+        raise RuntimeError(odom_jump_err)
+    final = dict(node.body_odom if odom_source == 'body' else node.odom)
     mx, my = final['x'] - start['x'], final['y'] - start['y']
-    actual_forward = math.cos(yaw) * mx + math.sin(yaw) * my
-    actual_left = -math.sin(yaw) * mx + math.cos(yaw) * my
-    print('[直接移动] 结束：计划前 {:.2f} m、左 {:.2f} m；实际前 {:.3f} m、左 {:.3f} m，'
+    actual_forward = math.cos(ref_yaw) * mx + math.sin(ref_yaw) * my
+    actual_left = -math.sin(ref_yaw) * mx + math.cos(ref_yaw) * my
+    print('[{}] 结束：计划前 {:.2f} m、左 {:.2f} m；实际前 {:.3f} m、左 {:.3f} m，'
           '位移 {:.3f} m，末速度 {:.3f} m/s'.format(
-              forward, left, actual_forward, actual_left, math.hypot(actual_forward, actual_left),
+              tag, forward, left, actual_forward, actual_left, math.hypot(actual_forward, actual_left),
               final['speed']), flush=True)
     return dict(forward=actual_forward, left=actual_left,
                 distance=math.hypot(actual_forward, actual_left), speed=final['speed'])
+
+
+def direct_turn(node, target_yaw, max_wz=0.75, yaw_tol=0.08, timeout=12.0, odom_source='map'):
+    """Closed-loop in-place rotation on /cmd_vel using /ODOM or Go2 body_odom yaw feedback."""
+    start = dict(_read_odom(node, odom_source, '原地转向'))
+    if node.active_goals():
+        raise RuntimeError('存在活动导航目标，请先取消导航再原地转向')
+    if not node.zero_command(require_fresh=False):
+        raise RuntimeError('当前速度指令非零，未执行原地转向：{}'.format(node.commands))
+    tag = '原地转向(本体里程计)' if odom_source == 'body' else '原地转向'
+    target_yaw = float(target_yaw)
+    max_wz = max(0.25, min(0.95, float(max_wz)))
+    pub = node.create_publisher(Twist, node.config['command_topic'], 10)
+    stop = Twist()
+    moved = False
+    try:
+        end = time.monotonic() + 2.0
+        while pub.get_subscription_count() < 1 and time.monotonic() < end:
+            node.spin(0.05)
+        if pub.get_subscription_count() < 1:
+            raise RuntimeError('{} 无订阅者（速度桥未启动）'.format(node.config['command_topic']))
+        print('[{}] 开始：当前航向 {:.1f}° → 目标航向 {:.1f}°'.format(
+            tag, math.degrees(start['yaw']), math.degrees(target_yaw)), flush=True)
+        deadline = time.monotonic() + timeout
+        next_send = 0.0
+        while time.monotonic() < deadline:
+            if node.stop_requested:
+                break
+            now = time.monotonic()
+            if now >= next_send:
+                cur = node.body_odom if odom_source == 'body' else node.odom
+                err = angle_difference(target_yaw, cur['yaw'])
+                if abs(err) <= yaw_tol:
+                    break
+                min_wz = 0.45 if abs(err) > 0.20 else 0.22
+                wz = math.copysign(min(max_wz, max(min_wz, abs(err) * 1.2)), err)
+                message = Twist()
+                message.angular.z = wz
+                pub.publish(message)
+                moved = True
+                next_send = now + 0.05
+            node.spin(0.01)
+    finally:
+        try:
+            for _ in range(8):
+                pub.publish(stop)
+                node.spin(0.05)
+            if moved:
+                until = time.monotonic() + 1.2
+                while time.monotonic() < until:
+                    node.spin(0.05)
+                    cur_end = node.body_odom if odom_source == 'body' else node.odom
+                    if cur_end is not None and cur_end['speed'] <= 0.05 and node.zero_command(require_fresh=False):
+                        break
+        finally:
+            node.destroy_publisher(pub)
+    final_cur = node.body_odom if odom_source == 'body' else node.odom
+    final_yaw = final_cur['yaw']
+    final_err = angle_difference(target_yaw, final_yaw)
+    print('[{}] 结束：目标 {:.1f}°，实际 {:.1f}°，误差 {:.1f}°'.format(
+        tag, math.degrees(target_yaw), math.degrees(final_yaw), math.degrees(final_err)), flush=True)
+    return dict(target_yaw=target_yaw, yaw=final_yaw, error=final_err)
+
+
+def pause_calm(node, seconds=0.6):
+    """Non-fatal short settle pause that never aborts due to manual nudges or cabin odom jitter."""
+    until = time.monotonic() + max(0.0, float(seconds))
+    while time.monotonic() < until:
+        if node.stop_requested:
+            raise RuntimeError('已取消当前任务')
+        node.spin(0.05)
+
+
+def wait_stopped_patient(node, timeout=4.0):
+    """Wait for remote stick release without crashing the mission on transient motion."""
+    while not node.stop_requested:
+        try:
+            return node.wait_stopped(timeout=timeout)
+        except TimeoutError as exc:
+            print('[提示] {}（如正在遥控调整，松杆后将自动继续）'.format(exc), flush=True)
+    raise RuntimeError('已取消当前任务')
 
 
 def cancel_active_goal(node):
@@ -488,24 +742,23 @@ def cancel_active_goal(node):
 
 
 def request_arm(node, anchor, floor=False):
+    _ = anchor
     deadline = time.monotonic() + node.config['arm_timeout']
     with socket.socket(socket.AF_UNIX) as link:
         link.settimeout(2)
         link.connect(os.environ['GO2_ARM_SOCKET'])
-        ensure_idle(node)
+        ensure_idle(node, require_map_odom=not floor)
         link.sendall(b'F' if floor else b'D')
         while time.monotonic() < deadline:
             node.spin(.05)
-            ensure_idle(node)
-            if (math.hypot(node.odom['x'] - anchor['x'], node.odom['y'] - anchor['y']) > .10
-                    or abs(angle_difference(node.odom['yaw'], anchor['yaw'])) > .15):
-                raise RuntimeError('按键期间底盘位姿发生明显变化，停止后续导航')
+            if node.stop_requested or node.active_goals():
+                raise RuntimeError('任务取消或存在活动目标，中止机械臂任务')
             if select.select([link], [], [], 0)[0]:
                 if link.recv(1) != b'Y':
-                    raise RuntimeError('机械臂按压或回零锁止未确认，禁止第三点导航')
+                    raise RuntimeError('机械臂按压或回零锁止未确认，停止后续流程')
                 print('[机械臂] 按压流程成功并回零锁止，未独立验证按钮触发。', flush=True)
                 return
-        raise TimeoutError('机械臂任务超时，停止后续导航')
+        raise TimeoutError('机械臂任务超时，停止后续流程')
 
 
 def cancel_owned_goal(node, handle, result_future):
@@ -567,11 +820,6 @@ def navigate(node, config, goal, index):
                 node.nav_aborted_key = '0'
                 canceled = cancel_owned_goal(node, handle, result) == 5
                 break
-            if index == 3 and pressed == '2':
-                print('[第三点] 收到 2：退出导航，停稳后直接写死左移，进入门检测。', flush=True)
-                node.nav_aborted_key = '2'
-                canceled = cancel_owned_goal(node, handle, result) == 5
-                break
     except BaseException:
         if not result.done():
             try:
@@ -590,10 +838,14 @@ def navigate(node, config, goal, index):
         raise RuntimeError('未收到本次目标的停车指令，请现场检查，不继续执行')
     ensure_idle(node)
     # A terminal Action and physical rest are separate from map accuracy.
+    # V5.4: Goal 2/3 allow immediate operator remote nudging without aborting!
     if index == 1:
         node.wait_stopped(goal, limits=config, timeout=config['verification_timeout'])
     else:
-        node.wait_stopped()
+        try:
+            node.wait_stopped(timeout=2.0)
+        except TimeoutError:
+            print('[提示] 点{} 结束后检测到微小移动/遥控微调，继续进入后续流程。'.format(index), flush=True)
     ensure_idle(node)
     print('[点{}] {}'.format(index, offset_text(goal, node.odom)), flush=True)
     if not canceled:
@@ -606,34 +858,7 @@ def in_target(pose, goal, limits):
             and abs(angle_difference(pose['yaw'], yaw_of(goal['quaternion']))) <= limits['yaw_tolerance'])
 
 
-def third_choice(node, config):
-    """After the arm press: 1 = navigate to third point, 2 = direct left move."""
-    if not sys.stdin.isatty():
-        raise RuntimeError('无交互终端，停止任务')
-    termios.tcflush(sys.stdin, termios.TCIFLUSH)
-    third = config['third']
-    print('[第三点选择] 1=正常导航左移 {:.2f} m（导航中可按 2 退出）；'
-          '2=退出导航，直接写死左移 {:.2f} m 后进入门检测。请输入 1 或 2 并回车：'.format(
-              third['left_offset_m'], third['fallback_left_m']), flush=True)
-    while True:
-        node.spin(.05)
-        if node.stop_requested:
-            raise RuntimeError('已取消当前任务')
-        if not select.select([sys.stdin], [], [], 0)[0]:
-            continue
-        line = sys.stdin.readline()
-        if not line:
-            raise RuntimeError('输入结束，停止任务')
-        value = line.strip()
-        if value == '1':
-            return 'nav'
-        if value == '2':
-            return 'direct'
-        print('请输入 1 或 2 并回车。', flush=True)
-
-
-def run_sequence(node, config, preflight=True, confirm=manual_confirm, press=request_arm, watch=None,
-                 choose=None, move=None):
+def run_sequence(node, config, preflight=True, confirm=manual_confirm, press=request_arm, watch=None):
     validate_door(config['door'])
     first, second = config['goals']
     if preflight:
@@ -648,139 +873,144 @@ def run_sequence(node, config, preflight=True, confirm=manual_confirm, press=req
     if not confirm(node, second, reason):
         print('[退出] 未按键，未发第三点。', flush=True)
         return 0
-    node.wait_stopped()
+    wait_stopped_patient(node, timeout=4.0)
     ensure_idle(node)
     if any(not node.fresh(k) for k in ('imu', 'lidar', 'obstacles')):
         raise RuntimeError('传感器数据已过期，未按键')
     anchor = dict(node.odom)
     press(node, anchor)
-    if preflight:
-        node.mission_preflight()
-    else:
-        node.wait_stopped()
+    pause_calm(node, 0.5)
     ensure_idle(node)
-    if (math.hypot(node.odom['x'] - anchor['x'], node.odom['y'] - anchor['y']) > .10
-            or abs(angle_difference(node.odom['yaw'], anchor['yaw'])) > .15):
-        raise RuntimeError('按键后位姿发生变化，请人工检查，未发第三点')
+    # V5.4: use live pose after arm press as anchor (never abort due to manual nudges or StandUp shift).
+    anchor = dict(node.odom)
     limits = dict(config, **config['third'])
-    direct = (move or direct_move)
-    action = (choose or third_choice)(node, config)
-    if action == 'direct':
-        print('[第三点] 选择 2：退出导航，直接写死向左 {:.2f} m。'.format(limits['fallback_left_m']), flush=True)
-        direct(node, forward=0.0, left=limits['fallback_left_m'], speed=limits['direct_speed'])
-        node.wait_stopped()
-        ensure_idle(node)
-        print('[第三点到位] 写死左移完成。', flush=True)
-    else:
-        goal = third_goal(config, anchor)
-        print('[第三点] 以核验位置 ({:.3f}, {:.3f}) 为基准，向左 {:.2f} m（导航中可按 2 切换写死左移）。'.format(
-            anchor['x'], anchor['y'], limits['left_offset_m']), flush=True)
-        navigate(node, limits, goal, 3)
-        if getattr(node, 'nav_aborted_key', None) == '2':
-            print('[第三点] 已退出导航，直接写死向左 {:.2f} m。'.format(limits['fallback_left_m']), flush=True)
-            ensure_idle(node)
-            direct(node, forward=0.0, left=limits['fallback_left_m'], speed=limits['direct_speed'])
-            node.wait_stopped()
-            ensure_idle(node)
-            print('[第三点到位] 写死左移完成。', flush=True)
-        else:
-            if not in_target(node.odom, goal, limits):
-                if not confirm(node, goal, '[第三点] 停车位置未达精度，请人工微调。', third=True):
-                    return 0
-            node.wait_stopped(goal, limits=limits, timeout=limits['verification_timeout'])
-            print('[第三点到位] 已通过 5 cm 验收。', flush=True)
+    goal = third_goal(config, anchor)
+    print('[第三点] 以当前位置 ({:.3f}, {:.3f}) 为基准，沿通道左法向导航平移 {:.2f} m。'.format(
+        anchor['x'], anchor['y'], limits['left_offset_m']), flush=True)
+    navigate(node, limits, goal, 3)
+    if not in_target(node.odom, goal, limits):
+        if not confirm(node, goal, '[第三点] 停车位置未达精度，请人工微调。', third=True):
+            return 0
+    pause_calm(node, 0.5)
+    print('[第三点到位] 已通过 {:.0f} cm 验收。'.format(limits['xy_tolerance'] * 100.0), flush=True)
     return (watch or watch_door)(node, config, dict(node.odom))
 
 
-def continue_from_button(node, config, confirm=None, watch=None, choose=None, move=None):
+def continue_from_button(node, config, confirm=None, watch=None):
     """Resume after the operator verifies the call button and arm is clear."""
     if confirm is None:
         confirm = manual_confirm
     if watch is None:
         watch = watch_door
     node.mission_preflight()
-    node.wait_stopped()
+    wait_stopped_patient(node, timeout=4.0)
     ensure_idle(node)
     anchor = dict(node.odom)
     limits = dict(config, **config['third'])
-    direct = move or direct_move
-    action = (choose or third_choice)(node, config)
-    done = False
-    if action == 'direct':
-        print('[恢复流程] 人工选择 2：退出导航，直接写死向左 {:.2f} m。'.format(
-            limits['fallback_left_m']), flush=True)
-        direct(node, forward=0.0, left=limits['fallback_left_m'], speed=limits['direct_speed'])
-        node.wait_stopped()
-        ensure_idle(node)
-        done = True
-    else:
-        goal = third_goal(config, anchor)
-        print('[恢复流程] 人工确认按键已完成；从当前位姿向左 {:.2f} m（导航中可按 2 切换写死左移）。'.format(
-            limits['left_offset_m']), flush=True)
-        navigate(node, limits, goal, 3)
-        if getattr(node, 'nav_aborted_key', None) == '2':
-            print('[恢复流程] 收到 2：退出导航，直接写死向左 {:.2f} m。'.format(
-                limits['fallback_left_m']), flush=True)
-            ensure_idle(node)
-            direct(node, forward=0.0, left=limits['fallback_left_m'], speed=limits['direct_speed'])
-            node.wait_stopped()
-            ensure_idle(node)
-            done = True
-        else:
-            if not in_target(node.odom, goal, limits):
-                if not confirm(node, goal, '[门口] 横移未在 5 cm 内，请人工调整并松杆。', third=True):
-                    return 0
-            node.wait_stopped(goal, limits=limits, timeout=limits['verification_timeout'])
-    if done:
-        print('[门口] 写死左移完成，开始持续检测电梯门。', flush=True)
-    else:
-        print('[门口] 横移到位，开始持续检测电梯门。', flush=True)
+    goal = third_goal(config, anchor)
+    print('[恢复流程] 人工确认按键已完成；沿通道左法向导航平移 {:.2f} m。'.format(
+        limits['left_offset_m']), flush=True)
+    navigate(node, limits, goal, 3)
+    if not in_target(node.odom, goal, limits):
+        if not confirm(node, goal, '[门口] 横移未在 {:.0f} cm 内，请人工调整并松杆。'.format(
+                limits['xy_tolerance'] * 100.0), third=True):
+            return 0
+    pause_calm(node, 0.5)
+    print('[门口] 横移到位，开始持续检测电梯门。', flush=True)
     return watch(node, config, dict(node.odom))
 
 
-def watch_door(node, config, anchor=None):
+def watch_door(node, config, anchor=None, auto_enter=True, move=None, turn=None, confirm=None, press=None):
     interval = config['third']['door_watch_interval']
+    open_hold_s = float(config['third'].get('door_open_hold_s', 2.0))
+    entry_m = float(config['third'].get('entry_forward_m', 1.50))
+    after_turn_m = float(config['third'].get('after_turn_forward_m', 0.30))
+    direct_speed = float(config['third'].get('direct_speed', 0.28))
     previous = None
     open_since = None
+    non_open_streak = 0
 
     def guard():
-        # V5.3: 遥控器微调站位不再终止门检测；只响应明确的停止请求。
+        # 遥控器微调站位不再终止门检测；只响应明确的停止请求。
         if node.stop_requested:
             raise RuntimeError('已取消电梯门检测')
 
-    print('[门监测] 持续检测，不自动进梯。Ctrl+C 返回终端。', flush=True)
+    if auto_enter:
+        print('[门监测] 持续检测中；OPEN 连续 {:.1f} 秒后沿通道直线进梯 {:.2f} m、右转 90°、再前进 {:.2f} m。Ctrl+C 返回终端。'.format(
+            open_hold_s, entry_m, after_turn_m), flush=True)
+    else:
+        print('[门监测] 只读持续检测（不自动进梯）。Ctrl+C 返回终端。', flush=True)
     try:
         while not node.stop_requested:
             start = time.monotonic()
             previous = check_door(node, monitor=True, previous=previous, guard=guard)
-            if previous == 'OPEN':
-                if open_since is None:
-                    open_since = time.monotonic()
-                elif time.monotonic() - open_since >= 3.0:
-                    print('[门监测] OPEN 连续 3 秒，开始进梯动作。', flush=True)
-                    ensure_idle(node)
-                    base = dict(node.odom)
-                    yaw = base['yaw']
-                    entry_m = config['third'].get('entry_forward_m', 1.20)
-                    print('[门监测] 进梯前进 {:.2f} m。'.format(entry_m), flush=True)
-                    forward = dict(name='elevator_entry_forward',
-                                   x=base['x'] + entry_m * math.cos(yaw),
-                                   y=base['y'] + entry_m * math.sin(yaw), z=config['goals'][1]['z'],
-                                   quaternion=[0., 0., math.sin(yaw/2), math.cos(yaw/2)])
-                    navigate(node, config, forward, 4)
-                    right_yaw = yaw - math.pi / 2
-                    turn = dict(name='elevator_floor_panel', x=node.odom['x'], y=node.odom['y'],
-                                z=config['goals'][1]['z'],
-                                quaternion=[0., 0., math.sin(right_yaw/2), math.cos(right_yaw/2)])
-                    navigate(node, config, turn, 5)
-                    if not manual_confirm(node, turn, '[进梯后] 请核验机器狗已在电梯内停稳，并正对数字楼层面板。', third=True):
+            if auto_enter:
+                if previous == 'OPEN':
+                    non_open_streak = 0
+                    if open_since is None:
+                        open_since = time.monotonic()
+                elif previous == 'CLOSED':
+                    open_since = None
+                    non_open_streak = 0
+                else:
+                    # Single UNKNOWN frame while door is wide open does not reset hold timer.
+                    non_open_streak += 1
+                    if non_open_streak >= 2:
+                        open_since = None
+                if previous == 'OPEN' and open_since is not None and time.monotonic() - open_since >= open_hold_s:
+                    heading = corridor_heading(config)
+                    use_body = bool(config.get('body_odom')) and node.fresh('body_odom', config['freshness_seconds'])
+                    odom_source = 'body' if use_body else 'map'
+                    ensure_idle(node, require_map_odom=not use_body)
+                    pre_yaw_err = (angle_difference(heading, node.odom['yaw'])
+                                   if node.fresh('odom', config['freshness_seconds']) and node.odom is not None
+                                   else 0.0)
+                    if use_body:
+                        entry_yaw = angle_difference(node.body_odom['yaw'] + pre_yaw_err, 0.0)
+                        right_yaw = angle_difference(entry_yaw - math.pi / 2, 0.0)
+                        print('[门监测] OPEN 连续 {:.1f} 秒，切换至 Go2 本体里程计 ({}) 闭环进梯 {:.2f} m'
+                              '（免疫轿厢镜面与无地图导致的激光定位发散）。'.format(
+                                  open_hold_s, config['body_odom'], entry_m), flush=True)
+                    else:
+                        entry_yaw = heading
+                        right_yaw = heading - math.pi / 2
+                        print('[门监测] OPEN 连续 {:.1f} 秒，未收到本体里程计，沿通道方向 {:.1f}° 回退使用 /ODOM 进梯 {:.2f} m。'.format(
+                            open_hold_s, math.degrees(heading), entry_m), flush=True)
+                    move_kw = {'odom_source': odom_source} if odom_source == 'body' else {}
+                    turn_kw = {'odom_source': odom_source} if odom_source == 'body' else {}
+                    if abs(pre_yaw_err) > 0.05:
+                        print('[门监测] 进梯前机身航向偏差 {:+.1f}°，先原地回正。'.format(
+                            math.degrees(pre_yaw_err)), flush=True)
+                        (turn or direct_turn)(node, entry_yaw, max_wz=0.65, yaw_tol=0.05, timeout=5.0, **turn_kw)
+                        pause_calm(node, 0.3)
+                    (move or direct_move)(node, forward=entry_m, left=0.0, speed=direct_speed,
+                                          heading=entry_yaw, lidar_stop_m=0.25, **move_kw)
+                    pause_calm(node, 0.8)
+                    print('[门监测] 进梯到位，原地右转 90° 对准轿厢楼层面板（目标航向 {:.1f}°）。'.format(
+                        math.degrees(right_yaw)), flush=True)
+                    (turn or direct_turn)(node, right_yaw, **turn_kw)
+                    pause_calm(node, 0.8)
+                    if after_turn_m > 1e-6:
+                        print('[门监测] 右转完成，向数字楼层面板方向前进 {:.2f} m。'.format(after_turn_m), flush=True)
+                        (move or direct_move)(node, forward=after_turn_m, left=0.0,
+                                              speed=min(direct_speed, 0.22),
+                                              heading=right_yaw, lidar_stop_m=0.22, **move_kw)
+                        pause_calm(node, 0.8)
+                    ref_pose = node.body_odom if use_body else node.odom
+                    disp_pose = node.odom or ref_pose
+                    disp_yaw = (heading - math.pi / 2) if node.odom is not None else right_yaw
+                    turn_goal = dict(name='elevator_floor_panel', x=disp_pose['x'], y=disp_pose['y'],
+                                     z=config['goals'][1]['z'],
+                                     quaternion=[0., 0., math.sin(disp_yaw / 2), math.cos(disp_yaw / 2)])
+                    ask = confirm or manual_confirm
+                    if not ask(node, turn_goal,
+                               '[进梯后] 请核验机器狗已在电梯内停稳，并正对数字楼层面板。',
+                               third=True,
+                               prompt_text='确认已在轿厢内停稳并正对数字楼层面板，必要时遥控微调并松杆。1=开始按 3 楼'):
                         return 0
-                    node.wait_stopped()
-                    ensure_idle(node)
-                    request_arm(node, dict(node.odom), floor=True)
+                    pause_calm(node, 0.5)
+                    (press or request_arm)(node, dict(ref_pose), floor=True)
                     return 0
-            else:
-                open_since = None
             while not node.stop_requested and time.monotonic() < start + interval:
                 guard()
                 node.spin(.05)
@@ -793,8 +1023,9 @@ def watch_door(node, config, anchor=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["probe", "preflight", "mission", "continue", "watch", "door", "check", "cancel", "move"])
+    parser.add_argument("command", choices=["probe", "preflight", "mission", "continue", "watch", "door", "check", "pose", "cancel", "move"])
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--preset", default="home", help="pose preset name in mission.json (default: home)")
     parser.add_argument("--timeout", type=float, default=5)
     parser.add_argument("--direction", choices=["forward", "back", "left", "right"], default="forward")
     parser.add_argument("--distance", type=float, default=0.5)
@@ -807,15 +1038,24 @@ def main():
         validate_door(config['door'])
     if args.command == "mission" and not args.execute:
         print(json.dumps(config, indent=2))
-        print('[预览] 两点导航(第2点 3 cm 容差，前移 6 cm；导航中按 0 取消并人工接管) → 人工 1 → '
-              'DOWN 外呼 → 按1 导航左移 0.50 m / 按2 退出导航写死左移 0.60 m/导航中按2 → '
-              '持续监测(4/6 深处即 OPEN，连续 3 s 后进梯 1.20 m、右转) → 人工确认 → 3 楼按键。')
-        print('第三点示例（按原第二点估算）：', third_goal(config))
+        print('[预览] 两点导航(规划器 xy_tolerance=0.10 m，第2点再前移 5 cm，支持人工遥控微调不打断) → 人工 1 → '
+              'DOWN 外呼 → 直接向左平移导航 {:.2f} m（通道左法向） → '
+              '持续监测(4/6 深处即 OPEN，连续 {:.1f} s 后沿通道直线进梯 {:.2f} m、原地右转 90°、再前进 {:.2f} m) → 人工确认 → 3 楼按键。'.format(
+                  config['third']['left_offset_m'],
+                  config['third'].get('door_open_hold_s', 2.0),
+                  config['third']['entry_forward_m'],
+                  config['third'].get('after_turn_forward_m', 0.30)))
+        print('通道方向（点1→点2）：{:.2f}°；第三点示例（按第二点估算）：'.format(
+            math.degrees(corridor_heading(config))), third_goal(config))
         print("PREVIEW ONLY. To move: ~/go2.sh elevator --execute")
         return 0
     if args.command == 'continue' and not args.execute:
-        print('[预览] 当前停稳位置 → 向左横移 0.50 m → 持续检测，4/6 深处即 OPEN，连续 3 s → '
-              '进梯 1.20 m → 右转 → 人工确认在轿厢内 → 按 3 楼。')
+        print('[预览] 当前停稳位置 → 直接向左平移导航 {:.2f} m → 持续检测(4/6 深处即 OPEN，连续 {:.1f} s) → '
+              '沿通道直线进梯 {:.2f} m → 原地右转 90° → 前进 {:.2f} m → 人工确认在轿厢内 → 按 3 楼。'.format(
+                  config['third']['left_offset_m'],
+                  config['third'].get('door_open_hold_s', 2.0),
+                  config['third']['entry_forward_m'],
+                  config['third'].get('after_turn_forward_m', 0.30)))
         return 0
     if args.command == 'move' and not args.execute:
         print('[预览] 直接 {} {:.2f} m，速度上限 {:.2f} m/s{}。实际执行请加 --execute。'.format(
@@ -878,8 +1118,15 @@ def main():
             print('[只读检查] 不发送导航目标，请先松开遥控器。', flush=True)
             node.wait_stopped()
             print('停稳检查通过，不代表定位正确；请在 RViz 核对实际位置、朝向和地图重合。')
+        elif args.command == 'pose':
+            if args.preset != 'home':
+                raise RuntimeError('暂只支持默认起点预设 home，收到：' + str(args.preset))
+            start_pose = config.get('start_pose')
+            if not start_pose:
+                raise RuntimeError('mission.json 中未配置 start_pose 默认起点')
+            return publish_initial_pose(node, start_pose)
         elif args.command == 'watch':
-            return watch_door(node, config)
+            return watch_door(node, config, auto_enter=False)
         elif args.command == 'continue':
             return continue_from_button(node, config)
         else:

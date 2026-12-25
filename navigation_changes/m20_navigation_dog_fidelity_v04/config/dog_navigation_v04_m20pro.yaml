@@ -77,14 +77,16 @@ m20_dog_local_planner_v04:
     max_lateral_speed_track: 0.15
     maxTheta: 1.0
     max_v_threshold: 1.2
-    robotLength: 0.80
+    # V5.4: 适配 Go2 实际机身长度（原 0.80 m 为 M20pro 尺寸，窄拐角易触发 1101 无可行轨迹）。
+    robotLength: 0.70
     robotWidth: 0.4
     obstacleHeightThre: 0.10
     goal_in_ob_dis: 0.25
     goal_in_ob_z: 0.5
     # V5.3: 电梯按钮前/门框旁终点在点云 0.25 m 内会被误判为"终点在障碍内"并零速。
     enable_goal_in_obstacle_check: false
-    pointPerPathThre: 1
+    # V5.4: 由 1 放宽至 2，防止单颗散点/拐角毛刺直接封死整条候选轨迹。
+    pointPerPathThre: 2
     grid_size_: 0.05
     grid_occu_num_: 2
     grid_z_min: -0.30
@@ -109,12 +111,12 @@ m20_dog_local_planner_v04:
     change_close: true
     backward_mode: false
     judge_turn: false
-    # V5.1: 第二点要求 3 cm 停准(原 10 cm)。
-    xy_tolerance: 0.03
+    # V5.4: 回退全局到达容差至原版 0.10 m（V5.1 的 0.03 m 导致所有导航点反复踏步无法到达）。
+    xy_tolerance: 0.10
     yaw_tolerance: 0.1
     block_number: 1
-    # V5.1: 0.6 m 内进入直接微调，保证横向 0.5 m 第三点始终可直移。
-    dwa_fine_tune_distance: 0.6
+    # V5.4: 0.95 m 内进入直接微调，保证外呼后向左导航平移 0.80 m 直接纯平移而不转头。
+    dwa_fine_tune_distance: 0.95
     weight_goal: 1.0
     weight_yaw: 0.5
     weight_spdy: 0.2
@@ -139,9 +141,9 @@ m20_dog_local_planner_v04:
     dl_min_x: 0.25
     # 终点微调bag反推：循环增益在|vy|达到0.30时停止。
     dl_min_y: 0.30
-    # V5.3: 终点 0.6 m 内直接微调的最小速度，配合 3 cm 容差避免 0.25 m/s 过冲。
-    fine_tune_min_x: 0.08
-    fine_tune_min_y: 0.08
+    # V5.4: 终点微调最小速度回退至原版 dl_min_x/y (0.25/0.30)，避免 0.08 m/s 落入 Go2 起步死区。
+    fine_tune_min_x: 0.25
+    fine_tune_min_y: 0.30
     fine_tune_fallback_without_path: true
     pl_min_yaw: 0.25
     pl_min_x: 0.25

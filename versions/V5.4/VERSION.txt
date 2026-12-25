@@ -1,0 +1,10 @@
+go2_console V5.4 (2026-12-25)
+- Reverted global tolerances (planner xy_tolerance=0.10, fine_tune_min_x/y=0.25/0.30, goal2_xy_tolerance=0.15, third.xy_tolerance=0.12).
+- Corner escape in DWA planner: two-pass lateral fallback when |vy|<=0.15 finds no feasible path + safe judgeRotate in-place alignment fallback; Go2 robotLength=0.70, pointPerPathThre=2.
+- Goal2 shifted forward along goal1->goal2 corridor vector to (-3.635768, -10.450129).
+- Removed defensive pose/velocity aborts that interrupted manual remote adjustments at Goal2, during/after arm press, and inside elevator cabin.
+- Third goal navigates left 0.80 m directly (dwa_fine_tune_distance=0.95, removed option-2 hardcoded fallback).
+- Door OPEN hold 2.0 s (single-frame UNKNOWN glitch tolerant); entry sequence switched to Go2 proprioceptive body odometry (/utlidar/robot_odom, mirror/cabin-map immune) with single-step jump guard + narrow |y|<0.14 m, x<0.25 m LiDAR guard: pre-entry yaw align -> direct_move 1.50 m -> direct_turn right 90 deg -> direct_move 0.30 m -> Floor 3 press.
+- Default office start pose (13.164, 0.501, yaw=-1.699 rad) persisted in relocation_m20pro.yaml and mission.json; added `~/go2.sh pose [home]` and decoupled RViz exit from stopping the managed stack.
+- Fixed V5.3 host.py:262 break bug so both outside call (D) and inside floor 3 (F) succeed in one session.
+- Arm ~/ZM: V5.4 stance_lock (unique req_id resend + best-effort StopMove), live HTTP MJPEG preview (:8090) & MobaXterm X11 rebot-view, local CLAHE anti-glare OCR retry & buttons_per_update=12, plus automatic async floor-recognition camera/OCR recording to ~/ZM/recordings/.

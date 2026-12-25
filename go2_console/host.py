@@ -73,7 +73,7 @@ def record_stop(directory):
             except OSError:
                 pass
     config = Path(__file__).resolve().parent
-    for name in ("mission.json", "ros_ops.py", "door.py", "policy.py", "host.py"):
+    for name in ("mission.json", "ros_ops.py", "door.py", "policy.py", "host.py", "stack.py"):
         item = config / name
         if item.is_file():
             (directory / "code_snapshot" / name).parent.mkdir(parents=True, exist_ok=True)
@@ -228,6 +228,26 @@ def press_arm(command, link, mode):
                 arm.communicate()
 
 
+def serve_arm_requests(listener, proc, handler):
+    """Serve all arm requests (D=outside call, F=inside floor) until proc exits.
+
+    V5.4 fix: V5.3 broke out of this loop after the first request (D), causing
+    the second request (F, inside elevator) in ~/go2.sh elevator --execute to
+    hang until arm_timeout.
+    """
+    while proc.poll() is None:
+        if not select.select([listener], [], [], .2)[0]:
+            continue
+        with listener.accept()[0] as link:
+            link.settimeout(3)
+            request = link.recv(1)
+            if request in (b'D', b'F') and not select.select([link], [], [], 0)[0]:
+                success = bool(handler(request, link))
+                if not select.select([link], [], [], 0)[0]:
+                    link.sendall(b'Y' if success else b'N')
+    return proc.wait()
+
+
 def elevator(command):
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise RuntimeError('需要交互终端进行第二点人工核验，未发送目标。')
@@ -235,38 +255,33 @@ def elevator(command):
     floor_script = Path.home() / 'ZM/skills/arm_press_elevator_floor/scripts/press_floor.sh'
     if not script.is_file() or not floor_script.is_file():
         raise RuntimeError("找不到机械臂外呼脚本: " + str(script))
-    # A private, one-shot channel on the existing bind mount. ROS retains its
-    # mission lock and cancellation handler while the host owns the arm SDK.
+
+    def handle_request(request, link):
+        if request == b'D':
+            arm_cmd = ['bash', str(script), '--direction', 'DOWN', '--execute']
+            mode = 'ELEVATOR_CALL_EXECUTE'
+        else:
+            arm_cmd = ['bash', str(floor_script), '--floor', '3', '--execute']
+            mode = 'ELEVATOR_FLOOR_EXECUTE'
+        return press_arm(arm_cmd, link, mode)
+
+    # A private channel on the existing bind mount. ROS retains its mission lock
+    # and cancellation handler while the host owns the arm SDK and serves both
+    # outside call (D) and inside floor (F) requests in one session.
     with tempfile.TemporaryDirectory(dir=str(Path(__file__).resolve().parent)) as tmp:
         with socket.socket(socket.AF_UNIX) as listener:
             listener.bind(tmp + '/arm')
             listener.listen(1)
             path = INSIDE + '/' + Path(tmp).name + '/arm'
             with subprocess.Popen(docker_args(command, {'GO2_ARM_SOCKET': path})) as proc:
-                while proc.poll() is None:
-                    if not select.select([listener], [], [], .2)[0]:
-                        continue
-                    with listener.accept()[0] as link:
-                        link.settimeout(3)
-                        request = link.recv(1)
-                        if request in (b'D', b'F') and not select.select([link], [], [], 0)[0]:
-                            if request == b'D':
-                                command = ['bash', str(script), '--direction', 'DOWN', '--execute']
-                                mode = 'ELEVATOR_CALL_EXECUTE'
-                            else:
-                                command = ['bash', str(floor_script), '--floor', '3', '--execute']
-                                mode = 'ELEVATOR_FLOOR_EXECUTE'
-                            success = press_arm(command, link, mode)
-                            if not select.select([link], [], [], 0)[0]:
-                                link.sendall(b'Y' if success else b'N')
-                    break
-                return proc.wait()
+                return serve_arm_requests(listener, proc, handle_request)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Go2: navigation, verified DOWN call, door monitoring")
-    parser.add_argument("--version", action="version", version="go2_console V5.3")
-    parser.add_argument("command", choices=["start", "status", "check", "elevator", "elevator-continue", "door", "watch", "cancel", "stop", "logs", "rviz", "record-start", "record-stop", "record-worker", "move-test"])
+    parser.add_argument("--version", action="version", version="go2_console V5.4")
+    parser.add_argument("command", choices=["start", "status", "check", "pose", "elevator", "elevator-continue", "door", "watch", "cancel", "stop", "logs", "rviz", "record-start", "record-stop", "record-worker", "move-test"])
+    parser.add_argument("target", nargs="?", default=None, help="Optional pose preset (e.g. home)")
     parser.add_argument("--directory")
     parser.add_argument("--dry-run", action="store_true", help="Start a simulated bridge instead of the real bridge")
     parser.add_argument("--headless", action="store_true", help="SSH check/start without RViz")
@@ -290,6 +305,8 @@ def main():
         return 0
     if args.command == "record-start":
         return record_start()
+    if args.target is not None and args.command != "pose":
+        parser.error("仅 pose 命令支持预设参数（如 ~/go2.sh pose home）")
     if args.execute and (args.command not in ('elevator', 'elevator-continue', 'move-test') or args.dry_run):
         parser.error('--execute 仅可用于 elevator / elevator-continue / move-test，不能同时指定 --dry-run')
     if args.command == 'move-test' and (args.distance <= 0 or args.speed <= 0):
@@ -308,6 +325,10 @@ def main():
         if args.execute:
             command.append("--execute")
             return elevator(command)
+    elif args.command == "pose":
+        command = ["python3", INSIDE + "/ros_ops.py", "pose"]
+        if args.target:
+            command += ["--preset", args.target]
     elif args.command in ("door", "check", "watch"):
         command = ["python3", INSIDE + "/ros_ops.py", args.command]
     elif args.command == "move-test":
