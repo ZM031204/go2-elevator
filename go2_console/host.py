@@ -279,7 +279,7 @@ def elevator(command):
 
 def main():
     parser = argparse.ArgumentParser(description="Go2: navigation, verified DOWN call, door monitoring")
-    parser.add_argument("--version", action="version", version="go2_console V5.5")
+    parser.add_argument("--version", action="version", version="go2_console V5.5.1")
     parser.add_argument("command", choices=["start", "status", "check", "pose", "elevator", "elevator-continue", "exit-elevator", "door", "door-exit", "watch", "cancel", "stop", "logs", "rviz", "record-start", "record-stop", "record-worker", "move-test"])
     parser.add_argument("target", nargs="?", default=None, help="Optional pose preset (e.g. home)")
     parser.add_argument("--directory")

@@ -46,10 +46,13 @@ DEFAULT_CABIN_DOOR = {
     'timeout_seconds': 3.0,
     'frame': 'livox_frame',
     'yaw_deg': 0.0,
+    'pitch_deg': 12.0,
+    'z_min_m': -0.05,
+    'z_max_m': 0.70,
     'min_door_m': 0.35,
-    'max_door_m': 1.85,
+    'max_door_m': 2.50,
     'width_m': 0.72,
-    'plane_tol_m': 0.12,
+    'plane_tol_m': 0.14,
     'depth_gain_m': 0.45,
     'closed_hold_s': 1.5,
     'open_hold_s': 2.0,
@@ -80,6 +83,7 @@ class Observer(Node):
         self.statuses = {}
         self.stop_requested = False
         self._cmd_pub = None
+        self.last_cabin_door_plane = None
         c = self.config
         self.lidar_stamp = 0
         self.create_subscription(PointCloud2, LIDAR, lambda m: self.touch("lidar", m), qos_profile_sensor_data)
@@ -663,13 +667,13 @@ def direct_move(node, forward=0.0, left=0.0, speed=0.45, timeout=None, heading=N
                 prev_xy = (cur['x'], cur['y'])
                 dx, dy = tx - cur['x'], ty - cur['y']
                 remaining = math.hypot(dx, dy)
-                if remaining <= 0.02:
+                if remaining <= 0.025:
                     break
                 cur_yaw = cur['yaw']
                 yaw_error = angle_difference(ref_yaw, cur_yaw)
                 if abs(left) <= 1e-6 and forward > 0 and heading is not None:
-                    # V5.5: Faster corridor-aligned tracking with true cross-track error (cte)
-                    # and raised finishing speed floor so Go2 enters/exits briskly without crawling.
+                    # V5.5.2: Corridor-aligned tracking with true cross-track error (cte)
+                    # and raised finishing speed floor above Go2 deadzone so approach/exit never stalls.
                     along_err = math.cos(ref_yaw) * dx + math.sin(ref_yaw) * dy
                     cte = -math.sin(ref_yaw) * dx + math.cos(ref_yaw) * dy
                     if along_err <= 0.02 and abs(cte) <= 0.04:
@@ -677,7 +681,7 @@ def direct_move(node, forward=0.0, left=0.0, speed=0.45, timeout=None, heading=N
                     if abs(along_err) <= 0.015:
                         v_along = 0.0
                     else:
-                        floor_fwd = min(speed, 0.28) if abs(along_err) > 0.20 else min(speed, 0.10)
+                        floor_fwd = min(speed, 0.28) if abs(along_err) > 0.20 else min(speed, 0.16)
                         v_along = math.copysign(min(speed, max(floor_fwd, abs(along_err) * 1.35)), along_err)
                     if abs(cte) > 0.04:
                         v_lat = math.copysign(min(0.28, max(0.16, 1.5 * abs(cte))), cte)
@@ -687,14 +691,14 @@ def direct_move(node, forward=0.0, left=0.0, speed=0.45, timeout=None, heading=N
                     vx = max(-0.60, min(0.60, math.cos(rel_yaw) * v_along + math.sin(rel_yaw) * v_lat))
                     vy = max(-0.30, min(0.30, -math.sin(rel_yaw) * v_along + math.cos(rel_yaw) * v_lat))
                     if abs(yaw_error) > 0.05:
-                        wz = math.copysign(min(0.50, max(0.30, 1.8 * abs(yaw_error))), yaw_error)
+                        wz = math.copysign(min(0.50, max(0.32, 1.8 * abs(yaw_error))), yaw_error)
                     else:
                         wz = max(-0.20, min(0.20, 1.2 * yaw_error))
                 else:
                     # Project world displacement into LIVE base_link frame (covers reverse & lateral).
                     ex = math.cos(cur_yaw) * dx + math.sin(cur_yaw) * dy
                     ey = -math.sin(cur_yaw) * dx + math.cos(cur_yaw) * dy
-                    floor_speed = min(speed, 0.25) if remaining > 0.18 else min(speed, 0.10)
+                    floor_speed = min(speed, 0.25) if remaining > 0.18 else min(speed, 0.18)
                     mag = min(speed, max(floor_speed, remaining * 1.35))
                     vx = max(-0.60, min(0.60, ex / remaining * mag))
                     vy = max(-0.30, min(0.30, ey / remaining * mag))
@@ -742,7 +746,7 @@ def direct_move(node, forward=0.0, left=0.0, speed=0.45, timeout=None, heading=N
                 stopped_early=bool(obstacle_blocked))
 
 
-def direct_turn(node, target_yaw, max_wz=0.85, yaw_tol=0.08, timeout=12.0, odom_source='map'):
+def direct_turn(node, target_yaw, max_wz=0.85, yaw_tol=0.05, timeout=12.0, odom_source='map'):
     """Closed-loop in-place rotation on /cmd_vel using /ODOM or Go2 body_odom yaw feedback."""
     start = dict(_read_odom(node, odom_source, '原地转向'))
     if node.active_goals():
@@ -775,7 +779,7 @@ def direct_turn(node, target_yaw, max_wz=0.85, yaw_tol=0.08, timeout=12.0, odom_
                 err = angle_difference(target_yaw, cur['yaw'])
                 if abs(err) <= yaw_tol:
                     break
-                min_wz = 0.50 if abs(err) > 0.20 else 0.25
+                min_wz = 0.50 if abs(err) > 0.25 else 0.32
                 wz = math.copysign(min(max_wz, max(min_wz, abs(err) * 1.3)), err)
                 message = Twist()
                 message.angular.z = wz
@@ -1018,6 +1022,7 @@ def watch_cabin_door(node, config, require_closed_first=True, check_fn=None):
     closed_hold_s = float(c.get('closed_hold_s', 1.5))
     open_hold_s = float(c.get('open_hold_s', 2.0))
     ref_plane = None
+    node.last_cabin_door_plane = None
     closed_since = None
     closed_samples = []
     closed_glitch = 0
@@ -1048,6 +1053,7 @@ def watch_cabin_door(node, config, require_closed_first=True, check_fn=None):
                         slopes = [p[0] for p in closed_samples]
                         planes = [p[1] for p in closed_samples]
                         ref_plane = (float(np.median(slopes)), float(np.median(planes)))
+                        node.last_cabin_door_plane = ref_plane
                         print('[出梯门监测] 阶段1完成：已确认关门（锁存轿门 {:.2f} m，斜率 {:+.2f}）；'
                               '进入阶段2：等待到达开门持续 {:.1f} s。'.format(
                                   ref_plane[1], ref_plane[0], open_hold_s), flush=True)
@@ -1090,7 +1096,7 @@ def exit_elevator(node, config, panel_yaw=None, odom_source=None, move=None, tur
     """Single-door automatic exit on local body odometry: back -> right 90 deg -> wait door -> forward."""
     validate_cabin_door(cabin_door_config(config))
     ex = config.get('exit') or {}
-    back_m = float(ex.get('back_m', 0.40))
+    back_m = float(ex.get('back_m', 0.55))
     turn_right_deg = float(ex.get('turn_right_deg', 90.0))
     forward_m = float(ex.get('forward_m', 2.00))
     back_speed = float(ex.get('back_speed', 0.30))
@@ -1126,10 +1132,26 @@ def exit_elevator(node, config, panel_yaw=None, odom_source=None, move=None, tur
         print('[出梯流程] 门监测未确认开门，已中止出梯。', flush=True)
         return 0
     ensure_idle(node, require_map_odom=(odom_source != 'body'))
+    exit_move_heading = exit_yaw
+    locked_plane = getattr(node, 'last_cabin_door_plane', None)
+    if locked_plane is not None and len(locked_plane) >= 2:
+        try:
+            live_pose = _read_odom(node, odom_source, '出梯直行')
+            live_yaw = float(live_pose['yaw'])
+            if abs(angle_difference(live_yaw, exit_yaw)) <= 0.45:
+                door_slope = float(locked_plane[0])
+                door_corr = max(-0.26, min(0.26, -math.atan(door_slope)))
+                exit_move_heading = angle_difference(live_yaw + door_corr, 0.0)
+                print('[出梯流程] 依据锁存轿门法向(斜率 {:+.3f} → 修正 {:+.1f}°) + 当前实时航向 {:.1f}°'
+                      ' → 出梯参考航向 {:.1f}°（免疫乘梯期间航向漂移）。'.format(
+                          door_slope, math.degrees(door_corr),
+                          math.degrees(live_yaw), math.degrees(exit_move_heading)), flush=True)
+        except RuntimeError:
+            pass
     print('[出梯流程] 电梯门已开，直线前进 {:.2f} m 驶出电梯（限速 {:.2f} m/s）。'.format(
         forward_m, forward_speed), flush=True)
     (move or direct_move)(node, forward=forward_m, left=0.0, speed=forward_speed,
-                          heading=exit_yaw, lidar_stop_m=lidar_stop_m, **move_kw)
+                          heading=exit_move_heading, lidar_stop_m=lidar_stop_m, **move_kw)
     print('[出梯完成] 已安全驶出电梯 {:.2f} m。'.format(forward_m), flush=True)
     return 0
 
@@ -1139,9 +1161,10 @@ def watch_door(node, config, anchor=None, auto_enter=True, move=None, turn=None,
     interval = config['third']['door_watch_interval']
     open_hold_s = float(config['third'].get('door_open_hold_s', 2.0))
     entry_m = float(config['third'].get('entry_forward_m', 1.50))
-    after_turn_m = float(config['third'].get('after_turn_forward_m', 0.40))
+    entry_turn_deg = float(config['third'].get('turn_right_deg', 92.0))
+    after_turn_m = float(config['third'].get('after_turn_forward_m', 0.55))
     direct_speed = float(config['third'].get('direct_speed', 0.45))
-    panel_speed = float(config['third'].get('panel_speed', min(direct_speed, 0.30)))
+    panel_speed = float(config['third'].get('panel_speed', min(direct_speed, 0.28)))
     auto_exit = bool((config.get('exit') or {}).get('auto_exit', True))
     previous = None
     open_since = None
@@ -1154,8 +1177,8 @@ def watch_door(node, config, anchor=None, auto_enter=True, move=None, turn=None,
 
     if auto_enter:
         exit_note = ' → 3 楼后自动出梯' if auto_exit else ''
-        print('[门监测] 持续检测中；OPEN 连续 {:.1f} 秒后沿通道直线进梯 {:.2f} m（{:.2f} m/s）、右转 90°、再前进 {:.2f} m{}。Ctrl+C 返回终端。'.format(
-            open_hold_s, entry_m, direct_speed, after_turn_m, exit_note), flush=True)
+        print('[门监测] 持续检测中；OPEN 连续 {:.1f} 秒后沿通道直线进梯 {:.2f} m（{:.2f} m/s）、右转 {:.0f}°、再前进 {:.2f} m{}。Ctrl+C 返回终端。'.format(
+            open_hold_s, entry_m, direct_speed, entry_turn_deg, after_turn_m, exit_note), flush=True)
     else:
         print('[门监测] 只读持续检测（不自动进梯）。Ctrl+C 返回终端。', flush=True)
     try:
@@ -1185,13 +1208,13 @@ def watch_door(node, config, anchor=None, auto_enter=True, move=None, turn=None,
                                    else 0.0)
                     if use_body:
                         entry_yaw = angle_difference(node.body_odom['yaw'] + pre_yaw_err, 0.0)
-                        right_yaw = angle_difference(entry_yaw - math.pi / 2, 0.0)
+                        right_yaw = angle_difference(entry_yaw - math.radians(entry_turn_deg), 0.0)
                         print('[门监测] OPEN 连续 {:.1f} 秒，切换至 Go2 本体里程计 ({}) 闭环进梯 {:.2f} m'
                               '（免疫轿厢镜面与无地图导致的激光定位发散）。'.format(
                                   open_hold_s, config['body_odom'], entry_m), flush=True)
                     else:
                         entry_yaw = heading
-                        right_yaw = heading - math.pi / 2
+                        right_yaw = angle_difference(heading - math.radians(entry_turn_deg), 0.0)
                         print('[门监测] OPEN 连续 {:.1f} 秒，未收到本体里程计，沿通道方向 {:.1f}° 回退使用 /ODOM 进梯 {:.2f} m。'.format(
                             open_hold_s, math.degrees(heading), entry_m), flush=True)
                     move_kw = {'odom_source': odom_source} if odom_source == 'body' else {}
@@ -1199,21 +1222,21 @@ def watch_door(node, config, anchor=None, auto_enter=True, move=None, turn=None,
                     if abs(pre_yaw_err) > 0.05:
                         print('[门监测] 进梯前机身航向偏差 {:+.1f}°，先原地回正。'.format(
                             math.degrees(pre_yaw_err)), flush=True)
-                        (turn or direct_turn)(node, entry_yaw, max_wz=0.75, yaw_tol=0.05, timeout=5.0, **turn_kw)
+                        (turn or direct_turn)(node, entry_yaw, max_wz=0.75, yaw_tol=0.03, timeout=5.0, **turn_kw)
                         pause_calm(node, 0.2)
                     (move or direct_move)(node, forward=entry_m, left=0.0, speed=direct_speed,
                                           heading=entry_yaw, lidar_stop_m=0.25, **move_kw)
                     pause_calm(node, 0.25)
-                    print('[门监测] 进梯到位，原地右转 90° 对准轿厢楼层面板（目标航向 {:.1f}°）。'.format(
-                        math.degrees(right_yaw)), flush=True)
+                    print('[门监测] 进梯到位，原地右转 {:.0f}° 对准轿厢楼层面板（目标航向 {:.1f}°）。'.format(
+                        entry_turn_deg, math.degrees(right_yaw)), flush=True)
                     (turn or direct_turn)(node, right_yaw, **turn_kw)
                     pause_calm(node, 0.25)
                     if after_turn_m > 1e-6:
-                        print('[门监测] 右转完成，向数字楼层面板方向前进 {:.2f} m。'.format(after_turn_m), flush=True)
+                        print('[门监测] 右转完成，向数字楼层面板方向前进 {:.2f} m（关闭近墙提前截停，本体里程计慢速闭环）。'.format(after_turn_m), flush=True)
                         (move or direct_move)(node, forward=after_turn_m, left=0.0,
                                               speed=panel_speed,
-                                              heading=right_yaw, lidar_stop_m=0.18,
-                                              stop_as_arrived=True, **move_kw)
+                                              heading=right_yaw, lidar_stop_m=None,
+                                              **move_kw)
                         pause_calm(node, 0.3)
                     ref_pose = node.body_odom if use_body else node.odom
                     disp_pose = node.odom or ref_pose
@@ -1265,14 +1288,15 @@ def main():
     if args.command == "mission" and not args.execute:
         print(json.dumps(config, indent=2))
         print('[预览] 两点导航 → 人工 1 → DOWN 外呼 → 左移导航 {:.2f} m → '
-              '持续监测(OPEN 连续 {:.1f} s 后以 {:.2f} m/s 直线进梯 {:.2f} m、右转 90°、前进 {:.2f} m) → '
+              '持续监测(OPEN 连续 {:.1f} s 后以 {:.2f} m/s 直线进梯 {:.2f} m、右转 {:.0f}°、前进 {:.2f} m) → '
               '人工确认按 3 楼 → 全自动出梯(后退 {:.2f} m → 右转 {:.0f}° → 轿厢先关门再开门 → {:.2f} m/s 直行 {:.2f} m)。'.format(
                   config['third']['left_offset_m'],
                   config['third'].get('door_open_hold_s', 2.0),
                   config['third'].get('direct_speed', 0.45),
                   config['third']['entry_forward_m'],
-                  config['third'].get('after_turn_forward_m', 0.40),
-                  ex.get('back_m', 0.40),
+                  config['third'].get('turn_right_deg', 92.0),
+                  config['third'].get('after_turn_forward_m', 0.55),
+                  ex.get('back_m', 0.55),
                   ex.get('turn_right_deg', 90.0),
                   ex.get('forward_speed', 0.45),
                   ex.get('forward_m', 2.00)))
@@ -1282,14 +1306,15 @@ def main():
         return 0
     if args.command == 'continue' and not args.execute:
         print('[预览] 当前停稳位置 → 左移导航 {:.2f} m → 持续检测(OPEN 连续 {:.1f} s) → '
-              '以 {:.2f} m/s 进梯 {:.2f} m → 右转 90° → 前进 {:.2f} m → 人工确认按 3 楼 → '
+              '以 {:.2f} m/s 进梯 {:.2f} m → 右转 {:.0f}° → 前进 {:.2f} m → 人工确认按 3 楼 → '
               '全自动出梯(后退 {:.2f} m → 右转 {:.0f}° → 轿厢门监测 → 直行 {:.2f} m)。'.format(
                   config['third']['left_offset_m'],
                   config['third'].get('door_open_hold_s', 2.0),
                   config['third'].get('direct_speed', 0.45),
                   config['third']['entry_forward_m'],
-                  config['third'].get('after_turn_forward_m', 0.40),
-                  ex.get('back_m', 0.40),
+                  config['third'].get('turn_right_deg', 92.0),
+                  config['third'].get('after_turn_forward_m', 0.55),
+                  ex.get('back_m', 0.55),
                   ex.get('turn_right_deg', 90.0),
                   ex.get('forward_m', 2.00)))
         return 0
@@ -1298,7 +1323,7 @@ def main():
         print('[预览] 轿厢出梯独立流程（本体里程计）：后退 {:.2f} m（{:.2f} m/s）→ 原地右转 {:.0f}° → '
               '轿厢门两阶段监测（先关门 {:.1f} s 锁存门距，再开门 {:.1f} s）→ 直行 {:.2f} m（{:.2f} m/s）。'
               '实际执行请加 --execute。'.format(
-                  ex.get('back_m', 0.40), ex.get('back_speed', 0.30),
+                  ex.get('back_m', 0.55), ex.get('back_speed', 0.30),
                   ex.get('turn_right_deg', 90.0), cd['closed_hold_s'], cd['open_hold_s'],
                   ex.get('forward_m', 2.00), ex.get('forward_speed', 0.45)))
         return 0

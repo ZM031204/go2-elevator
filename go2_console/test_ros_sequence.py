@@ -171,8 +171,10 @@ def test(scenario):
             def move(n, forward=0., left=0., speed=.45, heading=None, lidar_stop_m=None,
                      odom_source='map', stop_as_arrived=False):
                 expected_h = ros_ops.corridor_heading(config)
-                right_h = ros_ops.angle_difference(expected_h - math.pi / 2, 0.0)
-                exit_h = ros_ops.angle_difference(expected_h - math.pi, 0.0)
+                turn_rad = math.radians(config['third'].get('turn_right_deg', 92.0))
+                exit_turn_rad = math.radians(config['exit'].get('turn_right_deg', 90.0))
+                right_h = ros_ops.angle_difference(expected_h - turn_rad, 0.0)
+                exit_h = ros_ops.angle_difference(right_h - exit_turn_rad, 0.0)
                 if 'entry_turn' not in events:
                     events.append('entry_move')
                     assert abs(forward - 1.50) < 1e-6 and abs(left) < 1e-9, (forward, left)
@@ -181,14 +183,13 @@ def test(scenario):
                     assert lidar_stop_m is not None and abs(lidar_stop_m - 0.25) < 1e-6, lidar_stop_m
                 elif 'press_floor' not in events:
                     events.append('approach_move')
-                    assert abs(forward - 0.40) < 1e-6 and abs(left) < 1e-9, (forward, left)
-                    assert abs(speed - 0.30) < 1e-6, speed
+                    assert abs(forward - 0.55) < 1e-6 and abs(left) < 1e-9, (forward, left)
+                    assert abs(speed - 0.28) < 1e-6, speed
                     assert heading is not None and abs(ros_ops.angle_difference(heading, right_h)) < 1e-6, heading
-                    assert lidar_stop_m is not None and abs(lidar_stop_m - 0.18) < 1e-6, lidar_stop_m
-                    assert stop_as_arrived is True
+                    assert lidar_stop_m is None, lidar_stop_m
                 elif 'exit_turn' not in events:
                     events.append('exit_back')
-                    assert abs(forward + 0.40) < 1e-6 and abs(left) < 1e-9, (forward, left)
+                    assert abs(forward + 0.55) < 1e-6 and abs(left) < 1e-9, (forward, left)
                     assert abs(speed - 0.30) < 1e-6, speed
                     assert heading is not None and abs(ros_ops.angle_difference(heading, right_h)) < 1e-6, heading
                 else:
@@ -200,13 +201,15 @@ def test(scenario):
 
             def turn(n, target_yaw, **_kw):
                 expected_h = ros_ops.corridor_heading(config)
+                turn_rad = math.radians(config['third'].get('turn_right_deg', 92.0))
+                exit_turn_rad = math.radians(config['exit'].get('turn_right_deg', 90.0))
                 if 'press_floor' not in events:
                     events.append('entry_turn')
-                    expected_yaw = ros_ops.angle_difference(expected_h - math.pi / 2, 0.0)
+                    expected_yaw = ros_ops.angle_difference(expected_h - turn_rad, 0.0)
                     assert abs(ros_ops.angle_difference(target_yaw, expected_yaw)) < 1e-6, (target_yaw, expected_yaw)
                 else:
                     events.append('exit_turn')
-                    expected_yaw = ros_ops.angle_difference(expected_h - math.pi, 0.0)
+                    expected_yaw = ros_ops.angle_difference(expected_h - turn_rad - exit_turn_rad, 0.0)
                     assert abs(ros_ops.angle_difference(target_yaw, expected_yaw)) < 1e-6, (target_yaw, expected_yaw)
 
             def watch_cabin(n, c, require_closed_first=True):

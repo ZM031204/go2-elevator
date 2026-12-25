@@ -39,6 +39,10 @@ def validate_config(config):
     if 'after_turn_forward_m' in config['third'] and (
             not math.isfinite(config['third']['after_turn_forward_m']) or config['third']['after_turn_forward_m'] < 0):
         raise ValueError('Invalid mission parameter: after_turn_forward_m')
+    if 'turn_right_deg' in config['third'] and (
+            not isinstance(config['third']['turn_right_deg'], (int, float))
+            or not math.isfinite(config['third']['turn_right_deg'])):
+        raise ValueError('Invalid mission parameter: turn_right_deg')
     if 'panel_speed' in config['third'] and (
             not math.isfinite(config['third']['panel_speed']) or config['third']['panel_speed'] <= 0):
         raise ValueError('Invalid mission parameter: panel_speed')

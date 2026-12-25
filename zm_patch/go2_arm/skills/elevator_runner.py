@@ -289,15 +289,26 @@ def _load_hand_eye_for_cfg(cfg: dict[str, Any], project_root: Path) -> Optional[
     return np.asarray(T, dtype=float)
 
 
-def _capture_snapshot(camera: Any, robot: Any, frame_id: int, generation: int = 1) -> Optional[Any]:
-    from elevator import geometry
+def _capture_snapshot(
+    camera: Any,
+    robot: Any,
+    frame_id: int,
+    generation: int = 1,
+    *,
+    with_arm_feedback: bool = False,
+) -> Optional[Any]:
+    from elevator import geometry, motion
 
     color, depth_mm = camera.get_frame()
     if color is None or depth_mm is None:
         return None
     captured_at = time.perf_counter()
+    arm_feedback = None
     if robot is not None:
-        T_base_end = robot.pose()
+        if with_arm_feedback and isinstance(robot, motion.Robot):
+            T_base_end, arm_feedback = robot.pose_with_feedback()
+        else:
+            T_base_end = robot.pose()
     else:
         T_base_end = np.eye(4, dtype=float)
     return geometry.Snapshot(
@@ -309,7 +320,224 @@ def _capture_snapshot(camera: Any, robot: Any, frame_id: int, generation: int = 
         D=np.asarray(camera.D, dtype=float).copy(),
         T_base_end=np.asarray(T_base_end, dtype=float).copy(),
         generation=generation,
+        arm_feedback=arm_feedback,
     )
+
+
+class _InlineRefinementWorker:
+    """Synchronous worker adapter allowing `app.reacquire_button` to reuse the live skill detector."""
+
+    def __init__(
+        self,
+        process_fn: Callable[[Any, Optional[tuple[float, float]]], Any],
+        on_result: Optional[Callable[[Any, Any], None]] = None,
+    ) -> None:
+        self._process_fn = process_fn
+        self._on_result = on_result
+        self._ready: Optional[tuple[Any, Any]] = None
+        self.pending = None
+
+    def submit(self, snapshot: Any, *, kind: str = "panel", focus_px: Optional[tuple[float, float]] = None) -> None:
+        del kind
+        result = self._process_fn(snapshot, focus_px)
+        self._ready = (snapshot, result)
+        if self._on_result is not None:
+            try:
+                self._on_result(snapshot, result)
+            except Exception:
+                pass
+
+    def receive(self) -> Optional[tuple[Any, Any]]:
+        item = self._ready
+        self._ready = None
+        return item
+
+
+def _execute_button_plan_b(
+    *,
+    robot: Any,
+    camera: Any,
+    hand_eye: np.ndarray,
+    cfg: dict[str, Any],
+    options: dict[str, Any],
+    settings: dict[str, Any],
+    matched_snap: Any,
+    matched_button: Any,
+    corrected_base: np.ndarray,
+    raw_offset: list[float],
+    kind: str,
+    label: str,
+    press_stage: str,
+    is_cancelled: Callable[[], bool],
+    frame_id_ref: list[int],
+    reset_detector: Callable[[], None],
+    process_frame: Callable[[Any, Optional[tuple[float, float]]], Any],
+    on_refine_frame: Optional[Callable[[Any, Any], None]] = None,
+) -> dict[str, Any]:
+    """Execute button press with optional perpendicular panel-normal standoff + close-up visual refinement.
+
+    Graceful fallbacks:
+    1) If `refinement.enabled` is False, delegates directly to `app.execute_button`.
+    2) If `geometry.measure_button_surface` fails (e.g. specular depth hole around rim),
+       falls back cleanly to `app.execute_button` (still benefiting from Plan-B calibration).
+    3) If close-up reacquire times out after reaching the perpendicular standoff, presses the
+       Plan-B calibrated perpendicular target directly from standoff instead of aborting the ride.
+    """
+    from elevator import app, geometry, motion
+
+    elev = options["elevator"]
+    ref_cfg = elev.get("refinement") or {}
+    button_orientation = str(elev.get("button_orientation", "free"))
+    position_only = button_orientation == "free"
+    tip_offset = options["tool"]["tip_offset_in_end_m"]
+    start_pose = robot.pose()
+    level = start_pose if position_only else geometry.level_pose(start_pose, tip_offset)
+
+    if not ref_cfg.get("enabled", False):
+        app.execute_button(
+            robot,
+            corrected_base,
+            level,
+            elev,
+            tip_offset,
+            press_stage,
+            is_cancelled,
+            **({"position_only": True} if position_only else {}),
+        )
+        return {"enabled": False, "used": False, "status": "DISABLED"}
+
+    try:
+        surface = geometry.measure_button_surface(
+            matched_snap,
+            matched_button,
+            hand_eye,
+            cfg,
+            vertical_panel=bool(ref_cfg.get("vertical_panel", True)),
+        )
+    except ValueError as exc:
+        print(
+            f"[Refinement] 初始帧面板法向估计失败 ({exc})，回退至 Plan-B 标定单次按压。",
+            file=sys.stderr,
+            flush=True,
+        )
+        app.execute_button(
+            robot,
+            corrected_base,
+            level,
+            elev,
+            tip_offset,
+            press_stage,
+            is_cancelled,
+            **({"position_only": True} if position_only else {}),
+        )
+        return {"enabled": True, "used": False, "status": "SURFACE_FALLBACK", "reason": str(exc)}
+
+    standoff_pose_box: list[Optional[np.ndarray]] = [None]
+    refined_point_box: list[Optional[np.ndarray]] = [None]
+    worker = _InlineRefinementWorker(process_frame, on_result=on_refine_frame)
+
+    def _remember(pose: np.ndarray) -> None:
+        standoff_pose_box[0] = np.asarray(pose, dtype=float).copy()
+
+    def _capture_close() -> Optional[Any]:
+        frame_id_ref[0] += 1
+        return _capture_snapshot(camera, robot, frame_id_ref[0], generation=2, with_arm_feedback=True)
+
+    def _refresh() -> Any:
+        reset_detector()
+        new_btn = app.reacquire_button(
+            _capture_close,
+            worker,
+            kind,
+            label,
+            options,
+            hand_eye,
+            cfg,
+            is_cancelled,
+            generation=2,
+            settle_s=float(settings.get("settle_s", 0.3)),
+            hint_point_base=surface.point_base,
+        )
+        refined_point_box[0] = np.asarray(new_btn.point_base, dtype=float).copy()
+        return new_btn
+
+    try:
+        app.execute_refined_button(
+            robot,
+            surface,
+            elev,
+            tip_offset,
+            press_stage,
+            _refresh,
+            is_cancelled,
+            position_only=position_only,
+            target_offset=raw_offset,
+            remember_retreat=_remember,
+        )
+    except app.ButtonRefinementError as exc:
+        if "同键重新定位超时" not in str(exc) or standoff_pose_box[0] is None:
+            raise
+        standoff_pose = standoff_pose_box[0]
+        target_pt = geometry.offset_target_base(surface.point_base, raw_offset)
+        poses = app.refined_button_poses(target_pt, surface.outward_base, level, elev, tip_offset)
+        poses["approach"] = poses["retreat"] = standoff_pose
+        err = geometry.tip_position(robot.pose(), tip_offset) - geometry.tip_position(poses["surface"], tip_offset)
+        gap = float(err @ surface.outward_base)
+        lateral = float(np.linalg.norm(err - gap * surface.outward_base))
+        if gap < 0.03:
+            raise
+        print(
+            f"[Refinement] 前置点二次复核超时 ({exc})，使用 Plan-B 标定法向目标从前置点继续完成按压"
+            f" (gap={gap * 1000:.1f}mm, lateral={lateral * 1000:.1f}mm)。",
+            file=sys.stderr,
+            flush=True,
+        )
+        if press_stage == "contact":
+            time_scale = max(1.0, float(np.hypot(gap, lateral)) / 0.10)
+            if position_only:
+                robot.move_position(
+                    geometry.tip_position(poses["surface"], tip_offset),
+                    elev["contact_duration_s"] * time_scale,
+                    is_cancelled,
+                    tip_offset=tip_offset,
+                )
+            else:
+                robot.move(poses["surface"], elev["contact_duration_s"] * time_scale, is_cancelled)
+            app._dwell_before_retreat(robot, elev["dwell_s"], is_cancelled)
+            hold_vlim = float(ref_cfg.get("hold_joint_vlim_rad_s", 0.15))
+            retreat_settle = motion.SettledArrival("retreat", hold_vlim, hold_measured=True)
+            if position_only:
+                robot.move_position(
+                    geometry.tip_position(poses["retreat"], tip_offset),
+                    elev["retreat_duration_s"] * time_scale,
+                    is_cancelled,
+                    tip_offset=tip_offset,
+                    settle=retreat_settle,
+                )
+            else:
+                robot.move(poses["retreat"], elev["retreat_duration_s"] * time_scale, is_cancelled, settle=retreat_settle)
+        return {
+            "enabled": True,
+            "used": True,
+            "status": "REACQUIRE_TIMEOUT_FALLBACK",
+            "reason": str(exc),
+            "outward_base": [round(float(v), 4) for v in surface.outward_base.tolist()],
+            "plane_rms_mm": round(float(surface.plane_rms_m) * 1000.0, 2),
+        }
+
+    corr_mm = (
+        round(float(np.linalg.norm(refined_point_box[0] - surface.point_base)) * 1000.0, 2)
+        if refined_point_box[0] is not None
+        else None
+    )
+    return {
+        "enabled": True,
+        "used": True,
+        "status": "REFINED",
+        "outward_base": [round(float(v), 4) for v in surface.outward_base.tolist()],
+        "plane_rms_mm": round(float(surface.plane_rms_m) * 1000.0, 2),
+        "correction_mm": corr_mm,
+    }
 
 
 def _finish_robot_locked(robot: Any, *, disable_on_exit: bool) -> tuple[bool, bool, Optional[str]]:
@@ -426,6 +654,8 @@ def run_press_call(
             "press_stage": press_stage,
             "view_joints_deg": target_view,
             "call_target_offset_base_m": call_offset,
+            "joint_zero_offset_deg": [round(float(v), 4) for v in np.degrees(motion.configured_joint_zero_offset_rad(cfg)).tolist()],
+            "refinement": dict(options["elevator"].get("refinement") or {}),
             "button_orientation": button_orientation,
             "standoff_m": float(options["elevator"]["standoff_m"]),
             "keep_locked_at_home": not disable_on_exit,
@@ -634,21 +864,47 @@ def run_press_call(
             force=True,
         )
 
+        refinement_info: dict[str, Any] = {"enabled": bool((options["elevator"].get("refinement") or {}).get("enabled", False)), "used": False, "status": "DRY_RUN"}
         if execute:
-            start_pose = robot.pose()
-            position_only = button_orientation == "free"
-            tip_offset = options["tool"]["tip_offset_in_end_m"]
-            level = start_pose if position_only else geometry.level_pose(start_pose, tip_offset)
-            app.execute_button(
-                robot,
-                corrected_base,
-                level,
-                options["elevator"],
-                tip_offset,
-                press_stage,
-                is_cancelled,
-                **({"position_only": True} if position_only else {}),
+            frame_counter = [frame_id]
+            call_label = "U" if norm_dir == "UP" else "D"
+
+            def _reset_call() -> None:
+                if hasattr(detector, "reset"):
+                    detector.reset()
+
+            def _proc_call(snap: Any, _focus: Optional[tuple[float, float]]) -> Any:
+                return detector.process(snap.color, captured_at=snap.captured_at, generation=snap.generation)
+
+            def _preview_call_refine(snap: Any, res_r: Any) -> None:
+                preview.publish(
+                    lambda _img=snap.color, _res=res_r, _fid=snap.frame_id: render_call_preview(
+                        _img, _res, direction=norm_dir, state_banner="STANDOFF REFINING", frame_id=_fid
+                    ),
+                    {"stage": "CALL", "target": norm_dir, "state": "REFINING", "frame_id": snap.frame_id},
+                )
+
+            refinement_info = _execute_button_plan_b(
+                robot=robot,
+                camera=camera,
+                hand_eye=hand_eye,
+                cfg=cfg,
+                options=options,
+                settings=settings,
+                matched_snap=matched_snap,
+                matched_button=SimpleNamespace(ring=matched_ring),
+                corrected_base=corrected_base,
+                raw_offset=call_offset,
+                kind="call",
+                label=call_label,
+                press_stage=press_stage,
+                is_cancelled=is_cancelled,
+                frame_id_ref=frame_counter,
+                reset_detector=_reset_call,
+                process_frame=_proc_call,
+                on_refine_frame=_preview_call_refine,
             )
+            frame_id = frame_counter[0]
 
         homed, locked, home_err = _finish_robot_locked(robot, disable_on_exit=disable_on_exit)
         robot = None
@@ -710,6 +966,8 @@ def run_press_call(
             "button_camera_m": [round(float(v), 5) for v in camera_point.tolist()],
             "button_base_m": [round(float(v), 5) for v in corrected_base.tolist()],
             "call_target_offset_base_m": call_offset,
+            "joint_zero_offset_deg": [round(float(v), 4) for v in np.degrees(motion.configured_joint_zero_offset_rad(cfg)).tolist()],
+            "refinement": refinement_info,
             "frames_checked": frame_id,
             "homed": homed,
             "motors_locked": locked,
@@ -825,6 +1083,8 @@ def run_press_floor(
             "press_stage": press_stage,
             "view_joints_deg": target_view,
             "floor_target_offset_base_m": floor_offset,
+            "joint_zero_offset_deg": [round(float(v), 4) for v in np.degrees(motion.configured_joint_zero_offset_rad(cfg)).tolist()],
+            "refinement": dict(options["elevator"].get("refinement") or {}),
             "button_orientation": button_orientation,
             "standoff_m": float(options["elevator"]["standoff_m"]),
             "geometry_only": True,
@@ -1208,21 +1468,101 @@ def run_press_floor(
             force=True,
         )
 
+        refinement_info: dict[str, Any] = {"enabled": bool((options["elevator"].get("refinement") or {}).get("enabled", False)), "used": False, "status": "DRY_RUN"}
         if execute:
-            start_pose = robot.pose()
-            position_only = button_orientation == "free"
-            tip_offset = options["tool"]["tip_offset_in_end_m"]
-            level = start_pose if position_only else geometry.level_pose(start_pose, tip_offset)
-            app.execute_button(
-                robot,
-                corrected_base,
-                level,
-                options["elevator"],
-                tip_offset,
-                press_stage,
-                is_cancelled,
-                **({"position_only": True} if position_only else {}),
+            frame_counter = [frame_id]
+
+            def _reset_floor_detector() -> None:
+                nonlocal daemon_client, local_detector, vision_backend
+                if daemon_client is not None:
+                    try:
+                        daemon_client.reset_panel(wait_ready_s=5.0)
+                        return
+                    except Exception as exc:
+                        print(
+                            f"[FloorSkill] Daemon reset error during refine ({exc}); switching to local fallback",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                        daemon_client = None
+                        preview.set_daemon_client(None)
+                        vision_backend = "local_fallback"
+                if local_detector is None:
+                    local_detector = (
+                        local_detector_factory(cfg, options)
+                        if local_detector_factory is not None
+                        else build_panel_detector(cfg, options, ocr_device=ocr_device, ocr_engine=ocr_engine)
+                    )
+                reset_panel_detector(local_detector)
+
+            def _proc_floor(snap: Any, focus_px: Optional[tuple[float, float]]) -> Any:
+                nonlocal daemon_client, local_detector, vision_backend
+                if daemon_client is not None:
+                    try:
+                        return daemon_client.process_panel(
+                            snap.color, captured_at=snap.captured_at, focus_px=focus_px
+                        )
+                    except Exception as exc:
+                        print(
+                            f"[FloorSkill] Daemon refine error ({exc}); switching to local fallback",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                        daemon_client = None
+                        preview.set_daemon_client(None)
+                        vision_backend = "local_fallback"
+                        local_detector = (
+                            local_detector_factory(cfg, options)
+                            if local_detector_factory is not None
+                            else build_panel_detector(cfg, options, ocr_device=ocr_device, ocr_engine=ocr_engine)
+                        )
+                        reset_panel_detector(local_detector)
+                try:
+                    return local_detector.process(snap.color, captured_at=snap.captured_at, focus_px=focus_px)
+                except TypeError:
+                    return local_detector.process(snap.color, captured_at=snap.captured_at)
+
+            def _preview_floor_refine(snap: Any, res_r: Any) -> None:
+                preview.publish(
+                    lambda _img=snap.color, _res=res_r, _fid=snap.frame_id: render_floor_preview(
+                        _img,
+                        _res,
+                        floor=norm_floor,
+                        state_banner="STANDOFF REFINING",
+                        detected_floors=sorted(detected_floors),
+                        backend=vision_backend,
+                        frame_id=_fid,
+                    ),
+                    {
+                        "stage": "FLOOR",
+                        "target": norm_floor,
+                        "state": "REFINING",
+                        "backend": vision_backend,
+                        "frame_id": snap.frame_id,
+                    },
+                )
+
+            refinement_info = _execute_button_plan_b(
+                robot=robot,
+                camera=camera,
+                hand_eye=hand_eye,
+                cfg=cfg,
+                options=options,
+                settings=settings,
+                matched_snap=matched_snap,
+                matched_button=matched_button,
+                corrected_base=corrected_base,
+                raw_offset=floor_offset,
+                kind="panel",
+                label=norm_floor,
+                press_stage=press_stage,
+                is_cancelled=is_cancelled,
+                frame_id_ref=frame_counter,
+                reset_detector=_reset_floor_detector,
+                process_frame=_proc_floor,
+                on_refine_frame=_preview_floor_refine,
             )
+            frame_id = frame_counter[0]
 
         homed, locked, home_err = _finish_robot_locked(robot, disable_on_exit=disable_on_exit)
         robot = None
@@ -1304,6 +1644,8 @@ def run_press_floor(
             "button_camera_m": [round(float(v), 5) for v in camera_point.tolist()],
             "button_base_m": [round(float(v), 5) for v in corrected_base.tolist()],
             "floor_target_offset_base_m": floor_offset,
+            "joint_zero_offset_deg": [round(float(v), 4) for v in np.degrees(motion.configured_joint_zero_offset_rad(cfg)).tolist()],
+            "refinement": refinement_info,
             "frames_checked": frame_id,
             "vision_backend": vision_backend,
             "daemon_info": daemon_meta,

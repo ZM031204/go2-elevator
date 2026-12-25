@@ -1,0 +1,5 @@
+go2_console V5.5.2 (2026-12-25)
+- Tuned cabin panel approach & exit backup from `0.65 m` -> `0.55 m` (`third.after_turn_forward_m=0.55`, `exit.back_m=0.55`, keeping `lidar_stop_m=None` on panel approach since Livox needs 10~15 cm clearance to the button wall inside the 1.98 m cabin).
+- Fixed Go2 low-speed deadzone timeouts in `direct_turn()` (`yaw_tol=0.05 rad`, `min_wz>=0.32 rad/s`) and `direct_move()` (finishing floor `0.16 m/s` fwd / `0.18 m/s` reverse) so turns and reverse no longer stall for 8~12 s timeouts.
+- Immune to elevator-ride IMU yaw drift on exit: `watch_cabin_door()` stores the locked closed-door LiDAR plane `(slope, dist)` on `node.last_cabin_door_plane`, and `exit_elevator()` aligns the 2.00 m exit straight to `live_yaw - atan(slope)` (with `exit.turn_right_deg=90.0`).
+- Retains all V5.5.1 / V5.5 / V5.4 upgrades (`door.classify_cabin` +12 deg de-tilt, fast body-odom entry/exit, persistent `/cmd_vel`, auto-exit, default office start pose, RViz decoupling).

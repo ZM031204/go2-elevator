@@ -80,9 +80,11 @@ class CompletionTests(unittest.TestCase):
 
     def test_configuration_validates_exit_block(self):
         validate_config(self.c)
-        self.assertEqual(self.c["third"]["after_turn_forward_m"], 0.40)
+        self.assertEqual(self.c["third"]["after_turn_forward_m"], 0.55)
+        self.assertEqual(self.c["third"]["turn_right_deg"], 92.0)
         self.assertEqual(self.c["third"]["direct_speed"], 0.45)
-        self.assertEqual(self.c["exit"]["back_m"], 0.40)
+        self.assertEqual(self.c["exit"]["back_m"], 0.55)
+        self.assertEqual(self.c["exit"]["turn_right_deg"], 90.0)
         self.assertEqual(self.c["exit"]["forward_m"], 2.00)
         bad = copy.deepcopy(self.c)
         bad["exit"]["forward_m"] = -1.0

@@ -1,7 +1,5 @@
-go2_console V5.5 (2026-12-25)
-- Faster body-odom elevator entry/exit: direct_speed raised 0.28 -> 0.45 m/s (internal clamp 0.60 m/s, finishing speed floor 0.28/0.10 m/s), panel approach/retreat speed 0.30 m/s, direct_turn max_wz=0.85 rad/s.
-- Eliminated ~2 s dead pauses between entry straight -> turn -> panel approach: reuse persistent /cmd_vel publisher on Observer, brake 4x0.05 s + 0.5 s settle (speed<=0.08), inter-segment pause_calm reduced 0.8 s -> 0.25 s.
-- After-turn forward panel approach increased 0.30 -> 0.40 m with gentle early-arrival LiDAR stop (lidar_stop_m=0.18, stop_as_arrived=True) so approaching close to the panel wall never aborts Floor 3 press.
-- Full automatic single-door exit flow on Go2 body_odom after Floor 3 press: back 0.40 m -> right turn 90 deg -> two-phase self-calibrating inside-cabin door monitor (door.classify_cabin: Phase 1 confirm CLOSED >= 1.5 s & lock door plane; Phase 2 confirm OPEN >= 2.0 s) -> forward 2.00 m out of elevator (lidar_stop_m=0.30).
-- Added standalone commands `~/go2.sh door-exit` and `~/go2.sh exit-elevator [--execute]`.
-- Retains all V5.4 upgrades (reverted tolerances, corner escape, default office start pose, RViz decoupling, mirror-immune body_odom, host.py multi-arm fix).
+go2_console V5.5.2 (2026-12-25)
+- Tuned cabin panel approach & exit backup from `0.65 m` -> `0.55 m` (`third.after_turn_forward_m=0.55`, `exit.back_m=0.55`, keeping `lidar_stop_m=None` on panel approach since Livox needs 10~15 cm clearance to the button wall inside the 1.98 m cabin).
+- Fixed Go2 low-speed deadzone timeouts in `direct_turn()` (`yaw_tol=0.05 rad`, `min_wz>=0.32 rad/s`) and `direct_move()` (finishing floor `0.16 m/s` fwd / `0.18 m/s` reverse) so turns and reverse no longer stall for 8~12 s timeouts.
+- Immune to elevator-ride IMU yaw drift on exit: `watch_cabin_door()` stores the locked closed-door LiDAR plane `(slope, dist)` on `node.last_cabin_door_plane`, and `exit_elevator()` aligns the 2.00 m exit straight to `live_yaw - atan(slope)` (with `exit.turn_right_deg=90.0`).
+- Retains all V5.5.1 / V5.5 / V5.4 upgrades (`door.classify_cabin` +12 deg de-tilt, fast body-odom entry/exit, persistent `/cmd_vel`, auto-exit, default office start pose, RViz decoupling).

@@ -13,6 +13,10 @@ calibration:
     dict_id: 0
     target_marker_id: 0
   hand_eye_method: TSAI
+  # Plan B 代码与标定文件 (hand_eye_plan_b.npz) 已完整保留；当前活动参数回退至已验证稳态基线。
+  # 如需切换回 Plan B：将 hand_eye_plan_b.npz 覆写 hand_eye.npz，启用下方零偏并清零 compensation/target_offset。
+  # joint_zero_offset_deg: [0.0, 0.0, 0.0, 7.5475, -6.9502, 0.0]
+  joint_zero_offset_deg: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
   hand_eye_compensation_m:
     x: -0.02
     y: -0.02

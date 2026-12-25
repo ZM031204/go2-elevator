@@ -91,14 +91,14 @@ elevator:
   button_orientation: free
   # 仅单次解算且使用 level 时生效。false 会先在原地调平再接近。
   level_during_approach: true
-  # false 使用一次解算的目标接近并按压。true 到前置点后复核同键三帧。
+  # Plan B 近距法向复核代码完整保留；当前活动配置回退为单次标定按压（设为 true 可重新开启）。
   refinement:
     enabled: false
     # 底座水平时，实测法向转到 base 后沿 XY 接近；false 保留实测三维法向。
     vertical_panel: true
-    # 前置点 roll/pitch=0，末端 +X 水平朝向面板。false 使用此前的前置姿态策略。
+    # 前置点 roll/pitch=0，末端 +X 水平朝向面板（高按键位 6-DOF 不可达时自动回退位置 IK 沿面板法向接近）。
     standoff_face_panel: false
-    # 从关节停靠确认后开始，包含视觉稳定检查和三帧确认。
+    # 从关节停靠确认后开始，包含视觉稳定检查和三帧确认（超时将回退已标定法向目标，避免卡死）。
     reacquire_timeout_s: 15.0
     # 等待重新确认视角的时间
     # 可选前置轨迹末段减速，单位秒。0 沿用原接近轨迹的速度设置。

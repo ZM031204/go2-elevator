@@ -87,19 +87,42 @@ if __name__ == '__main__':
         node.odom = dict(node.odom, x=99.0, y=-99.0, yaw=-2.5)
         r5 = direct_move(node, forward=0.50, left=0.0, speed=0.45, heading=0.0, odom_source='body')
         assert abs(r5['forward'] - 0.50) < 0.05 and abs(r5['left']) < 0.04, r5
-        # V5.5: reverse 0.40 m at 0.30 m/s -> turn right 90 deg -> forward 1.20 m at 0.45 m/s on body_odom.
+        # V5.5.2: reverse 0.55 m at 0.30 m/s -> turn right 90 deg (yaw_tol=0.05, min_wz>=0.32) -> forward 1.20 m at 0.45 m/s on body_odom.
         t_start = time.monotonic()
-        r_back = direct_move(node, forward=-0.40, left=0.0, speed=0.30, heading=0.0, odom_source='body')
-        assert abs(r_back['forward'] + 0.40) < 0.05 and abs(r_back['left']) < 0.04, r_back
+        r_back = direct_move(node, forward=-0.55, left=0.0, speed=0.30, heading=0.0, odom_source='body')
+        assert abs(r_back['forward'] + 0.55) < 0.05 and abs(r_back['left']) < 0.04, r_back
         t_exit = direct_turn(node, -math.pi / 2, odom_source='body')
-        assert abs(t_exit['error']) < 0.10, t_exit
+        assert abs(t_exit['error']) < 0.06, t_exit
         r_exit = direct_move(node, forward=1.20, left=0.0, speed=0.45, heading=-math.pi / 2, odom_source='body')
         elapsed_exit = time.monotonic() - t_start
         assert abs(r_exit['forward'] - 1.20) < 0.06 and abs(r_exit['left']) < 0.04, r_exit
-        assert elapsed_exit < 9.5, f'V5.5 exit leg too slow: {elapsed_exit:.2f}s'
-        print('PASS direct_move & direct_turn V5.5 (map + body_odom + exit):',
+        assert elapsed_exit < 10.5, f'V5.5.2 exit leg too slow: {elapsed_exit:.2f}s'
+        # V5.5.2: verify exit_elevator() uses locked closed-door plane slope + live body_odom yaw to cancel IMU drift.
+        from ros_ops import exit_elevator
+        seen_headings = []
+
+        def fake_move(n, forward=0.0, left=0.0, speed=0.45, heading=None, lidar_stop_m=None, odom_source='map'):
+            seen_headings.append((forward, heading))
+
+        def fake_turn(n, target_yaw, **_kw):
+            pass
+
+        def fake_watch_cabin(n, c, require_closed_first=True):
+            n.last_cabin_door_plane = (0.08, 0.70)
+            # Simulate +6 deg IMU yaw drift while riding elevator (live yaw = -84 deg vs exit_yaw = -90 deg)
+            n.body_odom = dict(n.body_odom, yaw=math.radians(-84.0))
+            return True
+
+        node.body_odom = dict(node.body_odom, yaw=0.0)
+        exit_elevator(node, config, panel_yaw=0.0, odom_source='body',
+                      move=fake_move, turn=fake_turn, watch_cabin=fake_watch_cabin)
+        assert len(seen_headings) == 2, seen_headings
+        expected_exit_h = math.radians(-84.0) - math.atan(0.08)
+        assert abs(seen_headings[1][1] - expected_exit_h) < 1e-6, (seen_headings[1][1], expected_exit_h)
+        print('PASS direct_move & direct_turn V5.5.2 (map + body_odom + exit + door-normal):',
               round(r1['distance'], 3), round(r4['forward'], 3), round(r5['forward'], 3),
-              round(r_back['forward'], 3), round(r_exit['forward'], 3), f'{elapsed_exit:.2f}s', flush=True)
+              round(r_back['forward'], 3), round(r_exit['forward'], 3),
+              f'turn_err={math.degrees(t_exit["error"]):+.2f}deg {elapsed_exit:.2f}s', flush=True)
         node.destroy_node(); rclpy.shutdown()
     finally:
         child.terminate(); child.wait(timeout=5)

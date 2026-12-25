@@ -13,49 +13,65 @@ CABIN_CONFIG = json.loads((Path(__file__).parent / 'mission.json').read_text())[
 
 
 def cabin_scene(kind, door_m=1.10, slope=0.0, c=CABIN_CONFIG):
-    """Synthetic Livox scan inside an elevator cabin facing the front car door."""
+    """Synthetic Livox scan inside an elevator cabin facing the front car door.
+
+    Generates realistic horizontal geometry (door, cabin walls, tilted floor at
+    z_h=-0.44 m, mirror reflections outside the doorway) and pitches into the
+    actual tilted `livox_frame` (`pitch_deg`).
+    """
     points = []
+    # Cabin floor (horizontal z_h = -0.44 m, extends from 0.4 m to 4.5 m in open hallway).
+    floor_end = 4.5 if kind == 'open' else door_m
+    for x in np.linspace(0.45, floor_end, 35):
+        for y in np.linspace(-0.45, 0.45, 9):
+            points.append((x, y, -0.44))
     # Cabin side walls at y = +-0.75 m and rear wall/mirror at x = -0.80 m.
     for x in np.linspace(0.20, door_m, 40):
-        points.append((x, -0.75, 0.10))
-        points.append((x, 0.75, 0.10))
+        points.append((x, -0.75, 0.15))
+        points.append((x, 0.75, 0.15))
     for y in np.linspace(-0.75, 0.75, 40):
         points.append((-0.80, y, 0.15))
-    # Side-wall mirror ghost far outside (must stay outside |lateral| < width_m/2).
-    for dist in np.linspace(2.0, 5.0, 20):
-        points.append((dist, dist * 0.85, 0.10))
-        points.append((dist, -dist * 0.85, 0.10))
+    # Side-wall mirror / stainless reflection far outside |y| > width_m/2.
+    for dist in np.linspace(1.2, 3.8, 30):
+        points.append((dist, -0.62, 0.45))
+        points.append((dist, 0.65, 0.45))
     if kind != 'missing':
         for y in np.linspace(-0.55, 0.55, 220):
             base_x = door_m + slope * y
             if kind == 'closed':
-                points.append((base_x, y, 0.12))
+                points.append((base_x, y, 0.18))
             elif kind == 'open':
                 if abs(y) <= 0.45:
-                    # Hallway opposite wall at 4.0 m along the same ray direction.
-                    ratio = 4.0 / base_x
-                    points.append((base_x * ratio, y * ratio, 0.12))
+                    # Opposite hallway wall at 5.2 m across the full open corridor.
+                    points.append((5.20, y, 0.22))
                 else:
-                    points.append((base_x, y, 0.12))
+                    points.append((base_x, y, 0.18))
             elif kind == 'partial':
                 if 0.0 < y <= 0.45:
-                    ratio = 4.0 / base_x
-                    points.append((base_x * ratio, y * ratio, 0.12))
+                    points.append((5.20, y, 0.22))
                 else:
-                    points.append((base_x, y, 0.12))
+                    points.append((base_x, y, 0.18))
             elif kind == 'person_outside':
                 if abs(y) <= 0.45:
                     # Person standing only 0.25 m outside the open door (< depth_gain_m=0.45).
-                    ratio = (base_x + 0.25) / base_x
-                    points.append((base_x * ratio, y * ratio, 0.12))
+                    points.append((base_x + 0.25, y, 0.20))
                 else:
-                    points.append((base_x, y, 0.12))
+                    points.append((base_x, y, 0.18))
             elif kind == 'blocked':
                 if abs(y) <= 0.25:
-                    points.append((base_x - 0.30, y, 0.12))
+                    points.append((base_x - 0.30, y, 0.18))
                 else:
-                    points.append((base_x, y, 0.12))
-    return np.array(points, dtype=[('x', '<f4'), ('y', '<f4'), ('z', '<f4')])
+                    points.append((base_x, y, 0.18))
+    arr = np.asarray(points, dtype=float)
+    pitch = np.radians(float(c.get('pitch_deg', 12.0)))
+    cp, sp = np.cos(pitch), np.sin(pitch)
+    # Inverse of horizontalize (x_h = cp*x + sp*z, z_h = -sp*x + cp*z):
+    x_raw = cp * arr[:, 0] - sp * arr[:, 2]
+    y_raw = arr[:, 1]
+    z_raw = sp * arr[:, 0] + cp * arr[:, 2]
+    out = np.empty(len(arr), dtype=[('x', '<f4'), ('y', '<f4'), ('z', '<f4')])
+    out['x'], out['y'], out['z'] = x_raw, y_raw, z_raw
+    return out
 
 
 def scene(kind, c=CONFIG):
@@ -139,7 +155,7 @@ class DoorTests(unittest.TestCase):
 
     def test_cabin_closed_self_calibration_and_open_transition(self):
         validate_cabin_door(CABIN_CONFIG)
-        for door_m in (0.75, 1.10, 1.45):
+        for door_m in (0.58, 1.10, 2.05):
             for slope in (0.0, 0.14, -0.12):
                 st, _, ref = classify_cabin(cabin_scene('closed', door_m=door_m, slope=slope), CABIN_CONFIG)
                 self.assertEqual(st, 'CLOSED')

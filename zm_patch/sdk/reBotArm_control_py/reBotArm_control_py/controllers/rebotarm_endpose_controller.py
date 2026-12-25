@@ -103,6 +103,7 @@ class RebotArmEndPose:
         use_gravity_ff: bool = True,
         torque_limit_ratio: float = 0.75,
         torque_trip_samples: int = 3,
+        joint_zero_offset_rad: Optional[np.ndarray | list[float]] = None,
     ) -> None:
         if arm_control_mode is None:
             arm_control_mode = rebotarm.arm_control_mode
@@ -157,6 +158,39 @@ class RebotArmEndPose:
         self._torque_trip_samples: int = max(1, int(torque_trip_samples))
         self._torque_over_counts: np.ndarray = np.zeros(self._n, dtype=np.int32)
         self._torque_fault: Optional[TorqueLimitError] = None
+        self._q_zero_offset: np.ndarray = np.zeros(self._n, dtype=np.float64)
+        if joint_zero_offset_rad is not None:
+            self.set_joint_zero_offset(joint_zero_offset_rad)
+
+    @property
+    def joint_zero_offset_rad(self) -> np.ndarray:
+        return self._q_zero_offset.copy()
+
+    def set_joint_zero_offset(self, offset_rad: Optional[np.ndarray | list[float]]) -> None:
+        """Configure software joint zero offsets (q_model = q_motor + offset_rad).
+
+        Applied strictly in Cartesian kinematics (FK / IK / gravity FF) while keeping
+        raw motor-space operations (`start`, `safe_home`) untouched.
+        """
+        if offset_rad is None:
+            self._q_zero_offset = np.zeros(self._n, dtype=np.float64)
+            return
+        arr = np.asarray(offset_rad, dtype=np.float64).reshape(-1)
+        if arr.shape != (self._n,) or not np.all(np.isfinite(arr)):
+            raise ValueError(f"joint_zero_offset_rad 需要长度为 {self._n} 的有限数组")
+        if np.any(np.abs(arr) > np.radians(25.0)):
+            raise ValueError(f"joint_zero_offset_rad 超出安全范围 (±25°): {np.degrees(arr).tolist()}")
+        self._q_zero_offset = arr.copy()
+
+    def motor_to_model_q(self, q_motor: np.ndarray) -> np.ndarray:
+        q = np.asarray(q_motor, dtype=np.float64).copy()
+        q[: self._n] = q[: self._n] + self._q_zero_offset
+        return q
+
+    def model_to_motor_q(self, q_model: np.ndarray) -> np.ndarray:
+        q = np.asarray(q_model, dtype=np.float64).copy()
+        q[: self._n] = q[: self._n] - self._q_zero_offset
+        return q
 
     @property
     def torque_fault(self) -> Optional[TorqueLimitError]:
@@ -359,7 +393,7 @@ class RebotArmEndPose:
 
         self._stop_active_sender(timeout=2.0)
         q_curr, _, _ = self.rebotarm.get_state()
-        q_curr = pad_q_for_model(self._model, q_curr, self._n)
+        q_curr = pad_q_for_model(self._model, self.motor_to_model_q(q_curr[: self._n]), self._n)
         T_target = pos_rot_to_se3(
             np.array([x, y, z]), roll=roll, pitch=pitch, yaw=yaw,
         )
@@ -373,8 +407,9 @@ class RebotArmEndPose:
             print(f"[RebotArmEndPose/IK] IK 未收敛  err={result.error:.3e}")
             return False
 
+        q_cmd_motor = self.model_to_motor_q(result.q[: self._n])
         with self._target_lock:
-            self._q_target[:] = result.q[: self._n]
+            self._q_target[:] = q_cmd_motor
             self._qd_target[:] = 0.0
         return True
 
@@ -397,7 +432,7 @@ class RebotArmEndPose:
         self._stop_active_sender(timeout=5.0)
 
         q_start, _, _ = self.rebotarm.get_state()
-        q_start = pad_q_for_model(self._model, q_start, self._n)
+        q_start = pad_q_for_model(self._model, self.motor_to_model_q(q_start[: self._n]), self._n)
 
         T_target = pos_rot_to_se3(
             np.array([x, y, z]), roll=roll, pitch=pitch, yaw=yaw,
@@ -461,7 +496,7 @@ class RebotArmEndPose:
             )
             return False
 
-        pts = [pt.q[: self._n].copy() for pt in joint_traj]
+        pts = [self.model_to_motor_q(pt.q[: self._n].copy()) for pt in joint_traj]
         arr = np.asarray(pts, dtype=np.float64)
         if not np.all(np.isfinite(arr)):
             print("[RebotArmEndPose/Traj] 轨迹含非有限数值，拒绝发送")
@@ -540,7 +575,7 @@ class RebotArmEndPose:
                 tau_ff = np.zeros(self._n)
                 if self._use_gravity_ff:
                     q_now = self._arm_group.get_positions(request_feedback=False)
-                    q_now = pad_q_for_model(self._model, q_now, self._n)
+                    q_now = pad_q_for_model(self._model, self.motor_to_model_q(q_now[: self._n]), self._n)
                     tau_ff = compute_generalized_gravity(self._model, q_now, self._ctrl_data)[: self._n]
 
                 self._arm_group.send_mit(
