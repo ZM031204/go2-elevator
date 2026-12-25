@@ -279,13 +279,13 @@ def elevator(command):
 
 def main():
     parser = argparse.ArgumentParser(description="Go2: navigation, verified DOWN call, door monitoring")
-    parser.add_argument("--version", action="version", version="go2_console V5.4")
-    parser.add_argument("command", choices=["start", "status", "check", "pose", "elevator", "elevator-continue", "door", "watch", "cancel", "stop", "logs", "rviz", "record-start", "record-stop", "record-worker", "move-test"])
+    parser.add_argument("--version", action="version", version="go2_console V5.5")
+    parser.add_argument("command", choices=["start", "status", "check", "pose", "elevator", "elevator-continue", "exit-elevator", "door", "door-exit", "watch", "cancel", "stop", "logs", "rviz", "record-start", "record-stop", "record-worker", "move-test"])
     parser.add_argument("target", nargs="?", default=None, help="Optional pose preset (e.g. home)")
     parser.add_argument("--directory")
     parser.add_argument("--dry-run", action="store_true", help="Start a simulated bridge instead of the real bridge")
     parser.add_argument("--headless", action="store_true", help="SSH check/start without RViz")
-    parser.add_argument("--execute", action="store_true", help="Navigate, confirm DOWN press, move left and monitor")
+    parser.add_argument("--execute", action="store_true", help="Navigate, confirm DOWN press, move left, enter, press floor 3 and exit")
     parser.add_argument("--timeout", type=float, default=60.0, help="Startup readiness deadline (seconds)")
     parser.add_argument("--direction", choices=["forward", "back", "left", "right"], default="forward",
                         help="move-test direction")
@@ -307,8 +307,8 @@ def main():
         return record_start()
     if args.target is not None and args.command != "pose":
         parser.error("仅 pose 命令支持预设参数（如 ~/go2.sh pose home）")
-    if args.execute and (args.command not in ('elevator', 'elevator-continue', 'move-test') or args.dry_run):
-        parser.error('--execute 仅可用于 elevator / elevator-continue / move-test，不能同时指定 --dry-run')
+    if args.execute and (args.command not in ('elevator', 'elevator-continue', 'exit-elevator', 'move-test') or args.dry_run):
+        parser.error('--execute 仅可用于 elevator / elevator-continue / exit-elevator / move-test，不能同时指定 --dry-run')
     if args.command == 'move-test' and (args.distance <= 0 or args.speed <= 0):
         parser.error('move-test 的 --distance 与 --speed 必须为正数')
     if args.timeout <= 0:
@@ -325,11 +325,15 @@ def main():
         if args.execute:
             command.append("--execute")
             return elevator(command)
+    elif args.command == "exit-elevator":
+        command = ["python3", INSIDE + "/ros_ops.py", "exit"]
+        if args.execute:
+            command.append("--execute")
     elif args.command == "pose":
         command = ["python3", INSIDE + "/ros_ops.py", "pose"]
         if args.target:
             command += ["--preset", args.target]
-    elif args.command in ("door", "check", "watch"):
+    elif args.command in ("door", "door-exit", "check", "watch"):
         command = ["python3", INSIDE + "/ros_ops.py", args.command]
     elif args.command == "move-test":
         command = ["python3", INSIDE + "/ros_ops.py", "move",

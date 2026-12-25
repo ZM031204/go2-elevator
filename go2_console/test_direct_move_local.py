@@ -85,9 +85,21 @@ if __name__ == '__main__':
         assert abs(t2['error']) < 0.10, t2
         # V5.4 mirror-immune body_odom test: corrupt map odom by +15 m while moving on body_odom!
         node.odom = dict(node.odom, x=99.0, y=-99.0, yaw=-2.5)
-        r5 = direct_move(node, forward=0.50, left=0.0, speed=0.28, heading=0.0, odom_source='body')
+        r5 = direct_move(node, forward=0.50, left=0.0, speed=0.45, heading=0.0, odom_source='body')
         assert abs(r5['forward'] - 0.50) < 0.05 and abs(r5['left']) < 0.04, r5
-        print('PASS direct_move & direct_turn (map + body_odom):', r1['distance'], r2['distance'], r3['forward'], r4['forward'], r5['forward'], t2['yaw'], flush=True)
+        # V5.5: reverse 0.40 m at 0.30 m/s -> turn right 90 deg -> forward 1.20 m at 0.45 m/s on body_odom.
+        t_start = time.monotonic()
+        r_back = direct_move(node, forward=-0.40, left=0.0, speed=0.30, heading=0.0, odom_source='body')
+        assert abs(r_back['forward'] + 0.40) < 0.05 and abs(r_back['left']) < 0.04, r_back
+        t_exit = direct_turn(node, -math.pi / 2, odom_source='body')
+        assert abs(t_exit['error']) < 0.10, t_exit
+        r_exit = direct_move(node, forward=1.20, left=0.0, speed=0.45, heading=-math.pi / 2, odom_source='body')
+        elapsed_exit = time.monotonic() - t_start
+        assert abs(r_exit['forward'] - 1.20) < 0.06 and abs(r_exit['left']) < 0.04, r_exit
+        assert elapsed_exit < 9.5, f'V5.5 exit leg too slow: {elapsed_exit:.2f}s'
+        print('PASS direct_move & direct_turn V5.5 (map + body_odom + exit):',
+              round(r1['distance'], 3), round(r4['forward'], 3), round(r5['forward'], 3),
+              round(r_back['forward'], 3), round(r_exit['forward'], 3), f'{elapsed_exit:.2f}s', flush=True)
         node.destroy_node(); rclpy.shutdown()
     finally:
         child.terminate(); child.wait(timeout=5)

@@ -78,6 +78,17 @@ class CompletionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_config(bad)
 
+    def test_configuration_validates_exit_block(self):
+        validate_config(self.c)
+        self.assertEqual(self.c["third"]["after_turn_forward_m"], 0.40)
+        self.assertEqual(self.c["third"]["direct_speed"], 0.45)
+        self.assertEqual(self.c["exit"]["back_m"], 0.40)
+        self.assertEqual(self.c["exit"]["forward_m"], 2.00)
+        bad = copy.deepcopy(self.c)
+        bad["exit"]["forward_m"] = -1.0
+        with self.assertRaises(ValueError):
+            validate_config(bad)
+
     def test_steady_despite_small_pose_jitter(self):
         gate = StationaryWindow(self.c)
         for i in range(20):

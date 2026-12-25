@@ -39,6 +39,19 @@ def validate_config(config):
     if 'after_turn_forward_m' in config['third'] and (
             not math.isfinite(config['third']['after_turn_forward_m']) or config['third']['after_turn_forward_m'] < 0):
         raise ValueError('Invalid mission parameter: after_turn_forward_m')
+    if 'panel_speed' in config['third'] and (
+            not math.isfinite(config['third']['panel_speed']) or config['third']['panel_speed'] <= 0):
+        raise ValueError('Invalid mission parameter: panel_speed')
+    if 'exit' in config:
+        ex = config['exit']
+        if not isinstance(ex, dict):
+            raise ValueError('Invalid exit configuration')
+        for key in ('back_m', 'forward_m', 'back_speed', 'forward_speed', 'lidar_stop_m', 'door_watch_interval'):
+            if key in ex and (not isinstance(ex[key], (int, float)) or not math.isfinite(ex[key]) or ex[key] <= 0):
+                raise ValueError('Invalid exit parameter: ' + key)
+        if 'turn_right_deg' in ex and (
+                not isinstance(ex['turn_right_deg'], (int, float)) or not math.isfinite(ex['turn_right_deg'])):
+            raise ValueError('Invalid exit parameter: turn_right_deg')
     for group, keys in ((config, ('arm_timeout',)),
                         (config['third'], ('left_offset_m', 'entry_forward_m', 'direct_speed',
                                            'xy_tolerance', 'yaw_tolerance', 'goal_timeout',

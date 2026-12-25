@@ -122,3 +122,117 @@ def classify(cloud, c):
             and near[1:5].sum() <= max(2, .02 * total.sum())):
         return 'OPEN', detail
     return 'UNKNOWN', detail + '，开口不连续、部分开启或回波不明确'
+
+
+def validate_cabin_door(c):
+    for key in ('timeout_seconds', 'yaw_deg', 'min_door_m', 'max_door_m',
+                'width_m', 'plane_tol_m', 'depth_gain_m', 'closed_hold_s', 'open_hold_s'):
+        if not math.isfinite(c[key]):
+            raise ValueError('Invalid cabin_door parameter: ' + key)
+    if not (c['timeout_seconds'] > 0 and 0.15 < c['min_door_m'] < c['max_door_m']
+            and c['width_m'] > .3 and c['plane_tol_m'] > .02 and c['depth_gain_m'] > .15
+            and c['closed_hold_s'] >= 0 and c['open_hold_s'] > 0 and c['frame']):
+        raise ValueError('Invalid cabin_door configuration')
+
+
+def _fit_cabin_plane(x, y, bins, c):
+    """Fit a flat closed inner car-door plane x = slope*y + intercept across central bins."""
+    in_band = (x >= c['min_door_m']) & (x <= c['max_door_m'])
+    center_band = in_band & (bins >= 1) & (bins <= 4)
+    if int(center_band.sum()) < 20:
+        return None
+    samples = []
+    for idx in range(6):
+        mask = in_band & (bins == idx)
+        if int(mask.sum()) >= 4:
+            samples.append((float(np.median(y[mask])), float(np.median(x[mask]))))
+    if len(samples) < 4:
+        return None
+    ys, xs = np.array(samples).T
+    dy = ys[:, None] - ys
+    dx = xs[:, None] - xs
+    pairs = dy > .18
+    slope = float(np.median(dx[pairs] / dy[pairs])) if np.any(pairs) else 0.0
+    if not math.isfinite(slope) or abs(slope) > .25:
+        slope = 0.0
+    intercept = float(np.median(xs - slope * ys))
+    if not (c['min_door_m'] <= intercept <= c['max_door_m']):
+        return None
+    return slope, intercept
+
+
+def classify_cabin(cloud, c, reference_plane=None):
+    """Inside-cabin door detection that self-calibrates on the closed inner car door.
+
+    Unlike hallway `classify()`, does NOT require outer door-jamb walls at 0.35 m or
+    a 0.38 m hallway recess. Only inspects the central doorway corridor (|y| < width_m/2,
+    x > 0.15 m), ignoring cabin side walls and rear-wall mirrors.
+
+    Returns `(state, detail, measured_plane)` where `measured_plane` is `(slope, plane_m)`
+    when `state == 'CLOSED'` (usable to lock the closed-door baseline) or `None`.
+    """
+    x, y, z = (cloud[k].ravel() for k in 'xyz')
+    with np.errstate(invalid='ignore'):
+        valid = (np.isfinite(x) & np.isfinite(y) & np.isfinite(z) & (z > -.18) & (z < .65)
+                 & (np.abs(x) < 15.) & (np.abs(y) < 8.))
+    x, y = x[valid], y[valid]
+    a = math.radians(c['yaw_deg'])
+    co, si = math.cos(a), math.sin(a)
+    x, y = co * x + si * y, co * y - si * x
+    forward = x > .15
+    x, y = x[forward], y[forward]
+    half = .5 * c['width_m']
+    tol = float(c['plane_tol_m'])
+    if reference_plane is None:
+        inside = np.abs(y) < half
+        xi, yi = x[inside], y[inside]
+        if xi.size < 30:
+            return 'UNKNOWN', '轿厢前门区回波不足（{} 点）'.format(xi.size), None
+        bins_raw = np.floor(3 * (1 + yi / half)).astype(int).clip(0, 5)
+        fitted = _fit_cabin_plane(xi, yi, bins_raw, c)
+        if fitted is None:
+            total_raw = np.bincount(bins_raw, minlength=6)
+            profile = '/'.join('{:.2f}'.format(np.median(xi[bins_raw == i])) if n else '-'
+                               for i, n in enumerate(total_raw))
+            deep_raw = np.bincount(bins_raw[xi > c['max_door_m']], minlength=6)
+            near_raw = np.bincount(bins_raw[xi <= c['max_door_m']], minlength=6)
+            deep_bins = (deep_raw >= 5) & (deep_raw >= .85 * total_raw)
+            detail = ('未锁存轿门基线，门区 {} 点，深处(>{:.2f}m) {}/6 格；右至左中位深度(m) {}'
+                      .format(total_raw.sum(), c['max_door_m'], deep_bins.sum(), profile))
+            if (deep_bins.sum() >= 4 and deep_bins[1:5].sum() >= 3
+                    and near_raw[1:5].sum() <= max(2, .02 * total_raw.sum())):
+                return 'OPEN', detail + '（当前前方畅通，尚未见关门）', None
+            return 'UNKNOWN', detail + '，未形成有效轿门平面', None
+        slope, plane = fitted
+        ref_label = '自测轿门'
+    else:
+        slope, plane = float(reference_plane[0]), float(reference_plane[1])
+        ref_label = '锁存轿门'
+
+    depth = x - slope * y
+    front = depth > .12
+    x, y, depth = x[front], y[front], depth[front]
+    lateral = y * (plane / depth)
+    gain = (1. - plane / depth) * np.hypot(x, y)
+    inside = np.abs(lateral) < half
+    bins = np.floor(3 * (1 + lateral[inside] / half)).astype(int).clip(0, 5)
+    delta = depth[inside] - plane
+    total = np.bincount(bins, minlength=6)
+    profile = '/'.join('{:.2f}'.format(np.median(delta[bins == i]) + plane) if n else '-'
+                       for i, n in enumerate(total))
+    near = np.bincount(bins[np.abs(delta) <= tol], minlength=6)
+    far = np.bincount(bins[(delta > .18) & (gain[inside] >= c['depth_gain_m'])], minlength=6)
+    blocked = np.bincount(bins[delta < -max(.15, tol + .03)], minlength=6)
+    solid = (near >= 5) & (near >= .80 * total)
+    deep = (far >= 5) & (far >= .85 * total)
+    detail = ('{} {:.2f} m(斜率 {:+.2f})，门区 {} 点，门面 {}/6 格，深处 {}/6 格，遮挡 {} 点；右至左中位深度(m) {}'
+              .format(ref_label, plane, slope, total.sum(), solid.sum(), deep.sum(), blocked.sum(), profile))
+    if (blocked >= np.maximum(4, .08 * total)).any() or total.sum() < 30:
+        return 'UNKNOWN', detail + '，有遮挡或回波不足', None
+    if (solid.sum() >= 5 and solid[2:4].all() and not deep.any()
+            and far.sum() <= max(2, .03 * total.sum())):
+        return 'CLOSED', detail, (slope, plane)
+    if (reference_plane is not None and deep.sum() >= 4 and deep[1:5].sum() >= 3
+            and not solid.any() and near[1:5].sum() <= max(2, .02 * total.sum())):
+        return 'OPEN', detail, None
+    return 'UNKNOWN', detail + '，开口不连续、部分开启或回波不明确', None

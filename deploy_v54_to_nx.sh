@@ -73,10 +73,12 @@ echo "=== [3/5] Syncing V5.4 go2_console, navigation planner & default start pos
 run_scp \
   "${V54_DIR}/go2_console/host.py" \
   "${V54_DIR}/go2_console/stack.py" \
+  "${V54_DIR}/go2_console/door.py" \
   "${V54_DIR}/go2_console/ros_ops.py" \
   "${V54_DIR}/go2_console/policy.py" \
   "${V54_DIR}/go2_console/mission.json" \
   "${V54_DIR}/go2_console/VERSION.txt" \
+  "${V54_DIR}/go2_console/CHANGELOG.md" \
   "${V54_DIR}/go2_console/使用说明.md" \
   "${V54_DIR}/go2_console/test_arm.py" \
   "${V54_DIR}/go2_console/test_policy.py" \

@@ -6,9 +6,56 @@ import unittest
 
 import numpy as np
 
-from door import classify, validate_door, xyz_view
+from door import classify, classify_cabin, validate_cabin_door, validate_door, xyz_view
 
 CONFIG = json.loads((Path(__file__).parent / 'mission.json').read_text())['door']
+CABIN_CONFIG = json.loads((Path(__file__).parent / 'mission.json').read_text())['cabin_door']
+
+
+def cabin_scene(kind, door_m=1.10, slope=0.0, c=CABIN_CONFIG):
+    """Synthetic Livox scan inside an elevator cabin facing the front car door."""
+    points = []
+    # Cabin side walls at y = +-0.75 m and rear wall/mirror at x = -0.80 m.
+    for x in np.linspace(0.20, door_m, 40):
+        points.append((x, -0.75, 0.10))
+        points.append((x, 0.75, 0.10))
+    for y in np.linspace(-0.75, 0.75, 40):
+        points.append((-0.80, y, 0.15))
+    # Side-wall mirror ghost far outside (must stay outside |lateral| < width_m/2).
+    for dist in np.linspace(2.0, 5.0, 20):
+        points.append((dist, dist * 0.85, 0.10))
+        points.append((dist, -dist * 0.85, 0.10))
+    if kind != 'missing':
+        for y in np.linspace(-0.55, 0.55, 220):
+            base_x = door_m + slope * y
+            if kind == 'closed':
+                points.append((base_x, y, 0.12))
+            elif kind == 'open':
+                if abs(y) <= 0.45:
+                    # Hallway opposite wall at 4.0 m along the same ray direction.
+                    ratio = 4.0 / base_x
+                    points.append((base_x * ratio, y * ratio, 0.12))
+                else:
+                    points.append((base_x, y, 0.12))
+            elif kind == 'partial':
+                if 0.0 < y <= 0.45:
+                    ratio = 4.0 / base_x
+                    points.append((base_x * ratio, y * ratio, 0.12))
+                else:
+                    points.append((base_x, y, 0.12))
+            elif kind == 'person_outside':
+                if abs(y) <= 0.45:
+                    # Person standing only 0.25 m outside the open door (< depth_gain_m=0.45).
+                    ratio = (base_x + 0.25) / base_x
+                    points.append((base_x * ratio, y * ratio, 0.12))
+                else:
+                    points.append((base_x, y, 0.12))
+            elif kind == 'blocked':
+                if abs(y) <= 0.25:
+                    points.append((base_x - 0.30, y, 0.12))
+                else:
+                    points.append((base_x, y, 0.12))
+    return np.array(points, dtype=[('x', '<f4'), ('y', '<f4'), ('z', '<f4')])
 
 
 def scene(kind, c=CONFIG):
@@ -89,6 +136,38 @@ class DoorTests(unittest.TestCase):
         for key in ('width_m', 'timeout_seconds', 'depth_gain_m'):
             with self.assertRaises(ValueError):
                 validate_door(dict(CONFIG, **{key: 0}))
+
+    def test_cabin_closed_self_calibration_and_open_transition(self):
+        validate_cabin_door(CABIN_CONFIG)
+        for door_m in (0.75, 1.10, 1.45):
+            for slope in (0.0, 0.14, -0.12):
+                st, _, ref = classify_cabin(cabin_scene('closed', door_m=door_m, slope=slope), CABIN_CONFIG)
+                self.assertEqual(st, 'CLOSED')
+                self.assertIsNotNone(ref)
+                self.assertAlmostEqual(ref[1], door_m, delta=0.05)
+                self.assertAlmostEqual(ref[0], slope, delta=0.04)
+                st_open, _, _ = classify_cabin(cabin_scene('open', door_m=door_m, slope=slope), CABIN_CONFIG,
+                                               reference_plane=ref)
+                self.assertEqual(st_open, 'OPEN')
+
+    def test_cabin_door_safety_rejects_partial_blocked_and_person_outside(self):
+        st, _, ref = classify_cabin(cabin_scene('closed', door_m=1.10), CABIN_CONFIG)
+        self.assertEqual(st, 'CLOSED')
+        for kind in ('partial', 'blocked', 'person_outside', 'missing'):
+            got, _, _ = classify_cabin(cabin_scene(kind, door_m=1.10), CABIN_CONFIG, reference_plane=ref)
+            self.assertEqual(got, 'UNKNOWN', kind)
+
+    def test_cabin_uncalibrated_open_door_reports_open_without_ref_plane(self):
+        st, _, ref = classify_cabin(cabin_scene('open', door_m=1.10), CABIN_CONFIG)
+        self.assertEqual(st, 'OPEN')
+        self.assertIsNone(ref)
+
+    def test_cabin_invalid_config(self):
+        for bad in (dict(CABIN_CONFIG, min_door_m=2.0, max_door_m=1.0),
+                    dict(CABIN_CONFIG, width_m=0.1),
+                    dict(CABIN_CONFIG, open_hold_s=0)):
+            with self.assertRaises(ValueError):
+                validate_cabin_door(bad)
 
 
 if __name__ == '__main__':

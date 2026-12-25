@@ -168,29 +168,83 @@ def test(scenario):
                 if scenario == 'cancel_arm':
                     n.stop_requested = True
 
-            def move(n, forward=0., left=0., speed=.28, heading=None, lidar_stop_m=None, odom_source='map'):
+            def move(n, forward=0., left=0., speed=.45, heading=None, lidar_stop_m=None,
+                     odom_source='map', stop_as_arrived=False):
                 expected_h = ros_ops.corridor_heading(config)
+                right_h = ros_ops.angle_difference(expected_h - math.pi / 2, 0.0)
+                exit_h = ros_ops.angle_difference(expected_h - math.pi, 0.0)
                 if 'entry_turn' not in events:
                     events.append('entry_move')
                     assert abs(forward - 1.50) < 1e-6 and abs(left) < 1e-9, (forward, left)
+                    assert abs(speed - 0.45) < 1e-6, speed
                     assert heading is not None and abs(heading - expected_h) < 1e-6, (heading, expected_h)
                     assert lidar_stop_m is not None and abs(lidar_stop_m - 0.25) < 1e-6, lidar_stop_m
-                else:
+                elif 'press_floor' not in events:
                     events.append('approach_move')
-                    assert abs(forward - 0.30) < 1e-6 and abs(left) < 1e-9, (forward, left)
-                    assert heading is not None and abs(heading - (expected_h - math.pi / 2)) < 1e-6, heading
-                    assert lidar_stop_m is not None and abs(lidar_stop_m - 0.22) < 1e-6, lidar_stop_m
+                    assert abs(forward - 0.40) < 1e-6 and abs(left) < 1e-9, (forward, left)
+                    assert abs(speed - 0.30) < 1e-6, speed
+                    assert heading is not None and abs(ros_ops.angle_difference(heading, right_h)) < 1e-6, heading
+                    assert lidar_stop_m is not None and abs(lidar_stop_m - 0.18) < 1e-6, lidar_stop_m
+                    assert stop_as_arrived is True
+                elif 'exit_turn' not in events:
+                    events.append('exit_back')
+                    assert abs(forward + 0.40) < 1e-6 and abs(left) < 1e-9, (forward, left)
+                    assert abs(speed - 0.30) < 1e-6, speed
+                    assert heading is not None and abs(ros_ops.angle_difference(heading, right_h)) < 1e-6, heading
+                else:
+                    events.append('exit_move')
+                    assert abs(forward - 2.00) < 1e-6 and abs(left) < 1e-9, (forward, left)
+                    assert abs(speed - 0.45) < 1e-6, speed
+                    assert heading is not None and abs(ros_ops.angle_difference(heading, exit_h)) < 1e-6, heading
+                    assert lidar_stop_m is not None and abs(lidar_stop_m - 0.30) < 1e-6, lidar_stop_m
 
             def turn(n, target_yaw, **_kw):
-                events.append('entry_turn')
-                expected_yaw = ros_ops.corridor_heading(config) - math.pi / 2
-                assert abs(target_yaw - expected_yaw) < 1e-6, (target_yaw, expected_yaw)
+                expected_h = ros_ops.corridor_heading(config)
+                if 'press_floor' not in events:
+                    events.append('entry_turn')
+                    expected_yaw = ros_ops.angle_difference(expected_h - math.pi / 2, 0.0)
+                    assert abs(ros_ops.angle_difference(target_yaw, expected_yaw)) < 1e-6, (target_yaw, expected_yaw)
+                else:
+                    events.append('exit_turn')
+                    expected_yaw = ros_ops.angle_difference(expected_h - math.pi, 0.0)
+                    assert abs(ros_ops.angle_difference(target_yaw, expected_yaw)) < 1e-6, (target_yaw, expected_yaw)
+
+            def watch_cabin(n, c, require_closed_first=True):
+                assert require_closed_first is True
+                # Exercise real watch_cabin_door state machine:
+                # 1) start-floor still OPEN -> must NOT exit early
+                # 2) door closes -> locks reference plane after closed_hold_s
+                # 3) arrival floor opens (with 1 UNKNOWN glitch) -> returns True
+                c_fast = dict(c)
+                c_fast['exit'] = dict(c.get('exit') or {}, door_watch_interval=0.05)
+                c_fast['cabin_door'] = dict(c.get('cabin_door') or {}, closed_hold_s=0.12, open_hold_s=0.12)
+                seq = [
+                    ('OPEN', None), ('OPEN', None),
+                    ('CLOSED', (0.02, 1.10)), ('CLOSED', (0.01, 1.12)), ('CLOSED', (0.0, 1.11)), ('CLOSED', (0.01, 1.10)),
+                    ('CLOSED', (0.01, 1.10)),
+                    ('OPEN', None), ('UNKNOWN', None), ('OPEN', None), ('OPEN', None), ('OPEN', None),
+                ]
+                idx = [0]
+                seen_refs = []
+
+                def fake_reader(_n, monitor=True, reference_plane=None, guard=None):
+                    seen_refs.append(reference_plane)
+                    item = seq[min(idx[0], len(seq) - 1)]
+                    idx[0] += 1
+                    return item
+
+                ok = ros_ops.watch_cabin_door(n, c_fast, require_closed_first=True, check_fn=fake_reader)
+                assert ok is True
+                assert any(r is not None and abs(r[1] - 1.105) < 0.03 for r in seen_refs), seen_refs
+                assert idx[0] >= 10, idx[0]  # Did not trigger on initial start-floor OPEN!
+                events.append('cabin_watch')
+                return True
 
             def monitor(n, c, anchor):
                 events.append('watch')
                 if scenario == 'door_entry':
                     return watch_door(n, c, anchor, auto_enter=True, move=move, turn=turn,
-                                      confirm=confirm, press=press)
+                                      confirm=confirm, press=press, watch_cabin=watch_cabin)
                 n.create_timer(.75, lambda: setattr(n, 'stop_requested', True))
                 return watch_door(n, c, anchor)
 
@@ -207,7 +261,8 @@ def test(scenario):
             goals = json.loads(Path(report).read_text())
             expected = {
                 'success': (3, ['auto', 'press', 'watch']),
-                'door_entry': (3, ['auto', 'press', 'watch', 'entry_move', 'entry_turn', 'approach_move', 'floor_confirm', 'press_floor']),
+                'door_entry': (3, ['auto', 'press', 'watch', 'entry_move', 'entry_turn', 'approach_move',
+                                   'floor_confirm', 'press_floor', 'exit_back', 'exit_turn', 'cabin_watch', 'exit_move']),
                 'takeover': (3, ['manual', 'press', 'watch']),
                 'exit': (2, ['auto']), 'manual_exit': (2, ['manual']), 'third_far': (3, ['auto', 'press', 'adjust']),
                 'second_abort': (2, []), 'missing_stop': (2, []), 'arm_failure': (2, ['auto', 'press']), 'cancel_arm': (2, ['auto', 'press']),
